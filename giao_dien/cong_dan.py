@@ -516,10 +516,11 @@ def _chap_nhan_dieu_khoan(noi_dung: str) -> None:
 
 @st.dialog("Điều khoản khi chuyển sang AI bên ngoài")
 def hop_thoai_ai_ngoai() -> None:
-    noi_dung = doc_dieu_khoan_ai_ngoai().get("noi_dung", "")
+    ban = doc_dieu_khoan_ai_ngoai()
+    noi_dung = ban.get("noi_dung", "")
     nhan_quay_lai = "Quay lại Luật Gần Bản"
     if noi_dung:
-        hien_thi_dieu_khoan_ai_ngoai(noi_dung)
+        hien_thi_dieu_khoan_ai_ngoai(noi_dung, ban.get("dinh_dang"))
         nut_nghe_canh_bao(noi_dung, key="is20_nghe_canh_bao")
         st.caption("Luật Gần Bản chỉ mở liên kết. Câu hỏi và bản ghi âm không tự động gửi sang công cụ bên ngoài.")
 

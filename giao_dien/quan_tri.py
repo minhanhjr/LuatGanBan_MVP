@@ -6,6 +6,7 @@ Mỗi tab tương ứng một quyền trong core/auth.QUYEN. Cán bộ chỉ th�
 """
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -152,7 +153,7 @@ def trich_xuat_dieu_khoan(ten_tep: str, du_lieu: bytes) -> str:
     raise ValueError("Hãy chọn tệp Word (.docx), PDF có chữ hoặc TXT.")
 
 
-def luu_dieu_khoan_ai_ngoai(ten_tep: str, noi_dung: str) -> None:
+def luu_dieu_khoan_ai_ngoai(ten_tep: str, noi_dung: str, dinh_dang=None) -> None:
     tai_khoan = tai_khoan_sua_dieu_khoan_ai()
     if tai_khoan is None:
         raise PermissionError("Chỉ quản trị viên và cán bộ đang hoạt động được cập nhật điều khoản.")
@@ -162,6 +163,8 @@ def luu_dieu_khoan_ai_ngoai(ten_tep: str, noi_dung: str) -> None:
         "nguoi_cap_nhat": tai_khoan["ten_dang_nhap"],
         "cap_nhat_luc": datetime.now().astimezone().isoformat(timespec="seconds"),
     }
+    if dinh_dang:
+        ban["dinh_dang"] = dinh_dang
     thu_muc = TEP_DIEU_KHOAN_AI_NGOAI.parent
     thu_muc.mkdir(parents=True, exist_ok=True)
     tep_tam = None
@@ -187,6 +190,9 @@ def hien_thi_quan_ly_dieu_khoan_ai_ngoai() -> None:
     st.session_state.setdefault(khoa_noi_dung, ban.get("noi_dung", ""))
     st.session_state.setdefault(khoa_tep, ban.get("ten_tep", ""))
 
+    khoa_mau = "is20_dinh_dang_tep"
+    st.session_state.setdefault(khoa_mau, (ban.get("noi_dung", ""), ban.get("dinh_dang")))
+
     st.subheader("Điều khoản khi chuyển sang AI bên ngoài")
     st.caption("Soạn trực tiếp hoặc lấy nội dung từ tệp. Chọn Lưu và hiển thị để công bố.")
     tep = st.file_uploader(
@@ -196,18 +202,36 @@ def hien_thi_quan_ly_dieu_khoan_ai_ngoai() -> None:
     )
     if tep is not None and st.button("Đưa nội dung tệp vào ô soạn thảo", key="is20_nhap_tep"):
         try:
-            noi_dung = trich_xuat_dieu_khoan(tep.name, tep.getvalue())
+            data = tep.getvalue()
+            noi_dung = trich_xuat_dieu_khoan(tep.name, data)
+            dinh_dang = None
+            if tep.name.lower().endswith(".docx"):
+                from core.van_ban_word import docx_sang_html
+                try:
+                    dinh_dang = {"word": docx_sang_html(data)}
+                except Exception as exc:
+                    raise ValueError("Không đọc được định dạng của tệp Word.") from exc
+            elif tep.name.lower().endswith(".pdf"):
+                dinh_dang = {"pdf": base64.b64encode(data).decode("ascii")}
         except ValueError as exc:
             st.warning(str(exc))
         else:
             st.session_state[khoa_noi_dung] = noi_dung
             st.session_state[khoa_tep] = tep.name
+            st.session_state[khoa_mau] = (noi_dung, dinh_dang)
 
     noi_dung = st.text_area("Nội dung điều khoản", key=khoa_noi_dung, height=270,
                            max_chars=GIOI_HAN_NOI_DUNG)
+    goc, mau = st.session_state[khoa_mau]
+    mau_dang_dung = mau if noi_dung.strip() == goc else None
+    if mau_dang_dung:
+        with st.expander("Xem trước định dạng tệp"):
+            hien_thi_dieu_khoan_ai_ngoai(noi_dung, mau_dang_dung, key="is20_nhap")
+    elif mau:
+        st.caption("Nội dung đã sửa thủ công sẽ được lưu dưới dạng văn bản thuần.")
     if st.button("Lưu và hiển thị", key="is20_luu_dieu_khoan", type="primary"):
         try:
-            luu_dieu_khoan_ai_ngoai(st.session_state[khoa_tep], noi_dung)
+            luu_dieu_khoan_ai_ngoai(st.session_state[khoa_tep], noi_dung, mau_dang_dung)
         except (ValueError, PermissionError) as exc:
             st.error(str(exc))
         except OSError:
@@ -221,7 +245,7 @@ def hien_thi_quan_ly_dieu_khoan_ai_ngoai() -> None:
             if ban.get("ten_tep"):
                 st.text(f"Tệp nguồn: {ban['ten_tep']}")
             st.text(f"Cập nhật: {ban.get('nguoi_cap_nhat', '')} · {ban.get('cap_nhat_luc', '')}")
-            hien_thi_dieu_khoan_ai_ngoai(ban["noi_dung"])
+            hien_thi_dieu_khoan_ai_ngoai(ban["noi_dung"], ban.get("dinh_dang"), key="is20_cong_bo")
     else:
         st.info("Chưa có điều khoản được công bố.")
 
