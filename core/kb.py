@@ -6,6 +6,7 @@ Tách hẳn khỏi Streamlit để có thể unit-test và chạy bằng script.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -34,6 +35,7 @@ class ThuTuc:
     so_ky_tu: int = 0
     an: bool = False               # ẩn khỏi danh sách cho bà con chọn
     ghi_chu: str = ""
+    trang_thai: str = "cho_duyet"
 
     @property
     def pdf_path(self) -> Path:
@@ -91,18 +93,25 @@ def xoa_ghi_de(key: str | None = None) -> None:
 @lru_cache(maxsize=1)
 def load_kb() -> list[ThuTuc]:
     """Tải toàn bộ kho tri thức trực tiếp từ PostgreSQL (Đồng bộ vĩnh viễn)."""
+    conn = None
     try:
         conn = get_db_connection()
-        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute("SELECT * FROM thu_tuc_hanh_chinh ORDER BY id ASC")
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute("SELECT * FROM thu_tuc_hanh_chinh ORDER BY id ASC")
+            rows = cur.fetchall()
     except Exception:
         rows = []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     if not rows:
-        # Fallback đọc từ manifest nếu DB trống
+        # SEC-04 / CT-01: Chỉ cho phép fallback manifest khi bật tường minh cho môi trường dev
+        if os.getenv("LGB_ALLOW_MANIFEST_FALLBACK", "0") != "1":
+            return []
         if not MANIFEST.exists():
             return []
         raw = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -149,9 +158,9 @@ def load_kb() -> list[ThuTuc]:
             except Exception:
                 sec_val = []
 
-        # Xác định trạng thái ẩn dựa vào cột trang_thai hoặc an
-        trang_thai = r.get("trang_thai", "da_duyet")
-        is_an = bool(r.get("an", False)) or (trang_thai == "tu_choi")
+        # SEC-04 / CT-01: Chỉ hiển thị cho người dân khi trang_thai == "da_duyet" và không bị ẩn
+        trang_thai = r.get("trang_thai") or "cho_duyet"
+        is_an = bool(r.get("an", False)) or (trang_thai != "da_duyet")
 
         t = ThuTuc(
             key=r.get("key", ""),
@@ -167,7 +176,8 @@ def load_kb() -> list[ThuTuc]:
             sections=sec_val,
             so_ky_tu=r.get("so_ky_tu", 0),
             an=is_an,
-            ghi_chu=r.get("ghi_chu", "")
+            ghi_chu=r.get("ghi_chu", ""),
+            trang_thai=trang_thai
         )
         danh_sach.append(t)
     return danh_sach
