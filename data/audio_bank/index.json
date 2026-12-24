@@ -1,1 +1,19 @@
-
+{
+  "theo_thu_tuc": {},
+  "he_thong_mong": {
+    "sys_clarify": "he_thong/mong/2.m4a",
+    "sys_out_of_scope": "he_thong/mong/3.m4a",
+    "sys_unclear_stt": "he_thong/mong/4.m4a",
+    "sys_pending": "he_thong/mong/5.m4a",
+    "sys_disclaimer": "he_thong/mong/6.m4a",
+    "sys_network_err": "he_thong/mong/7.m4a",
+    "sys_unclear_law": "he_thong/mong/8.m4a",
+    "sys_replay": "he_thong/mong/9.m4a"
+  },
+  "theo_cau": {
+    "bà con muốn hỏi về việc gì ạ? bà con nói rõ hơn giúp máy nhé.": "he_thong/mong/2.m4a",
+    "máy chưa nghe rõ, bà con bấm nói lại nhé.": "he_thong/mong/4.m4a",
+    "nội dung hướng dẫn cho thủ tục này đang chờ cán bộ tư pháp kiểm duyệt": "he_thong/mong/5.m4a",
+    "máy đang bận. bà con thử lại sau ít phút nhé.": "he_thong/mong/7.m4a"
+  }
+}
