@@ -6,7 +6,9 @@ kèm theo trích dẫn gốc để cán bộ đối chiếu (yêu cầu bắt bu
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import time
 from pathlib import Path
 
 from core.config import CACHE_SIMPLIFIED
@@ -135,9 +137,63 @@ CAU_HOI_MAC_DINH = (
 SECTIONS_CAN_DUNG = ("CÁCH THỨC THỰC HIỆN", "THÀNH PHẦN HỒ SƠ", "TRÌNH TỰ THỰC HIỆN")
 GIOI_HAN_KY_TU = 14000
 
+# Cache ngắn danh sách thủ tục đã duyệt từ PostgreSQL để tránh truy vấn lặp liên tục
+_TTL_DUYET_DB = 60.0
+_CACHE_DUYET_DB: tuple[float, dict[str, str] | None] = (0.0, None)
+
+
+def _doc_ds_da_duyet_db() -> dict[str, str] | None:
+    """Trả về dict {ma_thu_tuc / key: nguoi_duyet} từ PostgreSQL.
+    Trả về None nếu không kết nối được DB (để giữ nguyên trạng thái offline trong cache).
+    """
+    global _CACHE_DUYET_DB
+    now = time.monotonic()
+    ts, ds_map = _CACHE_DUYET_DB
+    if ds_map is not None and (now - ts) < _TTL_DUYET_DB:
+        return ds_map
+
+    try:
+        from core.database import lay_danh_sach_thu_tuc_cho_nguoi_dan
+
+        rows = lay_danh_sach_thu_tuc_cho_nguoi_dan("") or []
+        moi: dict[str, str] = {}
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            nguoi = str(r.get("nguoi_duyet") or r.get("nguoi_tao") or "cán bộ").strip() or "cán bộ"
+            ma = str(r.get("ma_thu_tuc") or "").strip()
+            if ma:
+                moi[ma] = nguoi
+                moi[ma.lower()] = nguoi
+        _CACHE_DUYET_DB = (now, moi)
+        return moi
+    except Exception:
+        return ds_map
+
+
+def _gan_trang_thai_duyet(data: dict, ma_thu_tuc: str = "", key: str = "") -> dict:
+    """Đồng bộ cờ _da_duyet / _nguoi_duyet từ PostgreSQL (CT-01 / SEC-04)."""
+    if data.get("_da_duyet"):
+        return data
+
+    ds_map = _doc_ds_da_duyet_db()
+    if not ds_map:
+        return data
+
+    for ung_vien in (ma_thu_tuc, key, data.get("_key", "")):
+        k = str(ung_vien or "").strip()
+        if not k:
+            continue
+        nguoi = ds_map.get(k) or ds_map.get(k.lower())
+        if nguoi:
+            data["_da_duyet"] = True
+            data.setdefault("_nguoi_duyet", nguoi)
+            data["_nguon_duyet"] = "postgresql"
+            break
+    return data
+
 
 def _cache_file(key: str, cau_hoi: str) -> Path:
-    import hashlib
     h = hashlib.sha256(cau_hoi.encode("utf-8")).hexdigest()[:10]
     return CACHE_SIMPLIFIED / f"tt_{key}_{h}.json"
 
@@ -156,14 +212,14 @@ def don_gian_hoa(
         if cf.exists():
             data = json.loads(cf.read_text(encoding="utf-8"))
             data["_tu_cache"] = True
-            return data
+            return _gan_trang_thai_duyet(data, tt.ma_thu_tuc, tt.key)
 
         # 2. Dùng chung bản tóm tắt chuẩn đã nạp sẵn cho toàn bộ 27 thủ tục
         cf_mac_dinh = _cache_file(tt.key, CAU_HOI_MAC_DINH)
         if cf_mac_dinh.exists():
             data = json.loads(cf_mac_dinh.read_text(encoding="utf-8"))
             data["_tu_cache"] = True
-            return data
+            return _gan_trang_thai_duyet(data, tt.ma_thu_tuc, tt.key)
 
     tai_lieu = tt.section(*SECTIONS_CAN_DUNG) or tt.text()
     tai_lieu = tai_lieu[:GIOI_HAN_KY_TU]
@@ -180,7 +236,7 @@ def don_gian_hoa(
     data["_tu_cache"] = False
     cf_save = _cache_file(tt.key, CAU_HOI_MAC_DINH)
     cf_save.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return data
+    return _gan_trang_thai_duyet(data, tt.ma_thu_tuc, tt.key)
 
 
 def lay_cau_tra_loi(key: str, cau_hoi: str = CAU_HOI_MAC_DINH) -> dict | None:
@@ -190,7 +246,7 @@ def lay_cau_tra_loi(key: str, cau_hoi: str = CAU_HOI_MAC_DINH) -> dict | None:
         if cf.exists():
             d = json.loads(cf.read_text(encoding="utf-8"))
             d["_tu_cache"] = True
-            return d
+            return _gan_trang_thai_duyet(d, key=key)
     return None
 
 
