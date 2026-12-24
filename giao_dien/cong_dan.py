@@ -627,7 +627,20 @@ def hien_ket_qua(kq: dict) -> None:
             f'❓ {_html.escape(str(cau_hoi))}</div>',
             unsafe_allow_html=True,
         )
-        _loa_he_thong("sys_clarify", cau_hoi, nhan="Nghe câu hỏi", tu_phat=True)
+        la_ngoai_pv = bool(
+            tuyen.get("ngoai_pham_vi")
+            or (tt is None and not tuyen.get("cau_hoi_lam_ro"))
+            or str(tuyen.get("ten_nhom") or "").upper() == "VẤN ĐỀ KHÁC"
+        )
+        if la_ngoai_pv:
+            _loa_he_thong(
+                "sys_out_of_scope",
+                "Việc này chưa có trong hệ thống. Bà con bấm nút bên dưới để gặp cán bộ hỗ trợ trực tiếp.",
+                nhan="Nghe lời nhắc ngoài phạm vi",
+                tu_phat=True,
+            )
+        else:
+            _loa_he_thong("sys_clarify", cau_hoi, nhan="Nghe câu hỏi", tu_phat=True)
         st.caption("Bà con bấm micro ở trên để nói lại, hoặc bấm nút dưới để gặp cán bộ.")
         nut_goi_can_bo(kq)
         return
@@ -703,6 +716,14 @@ def hien_ket_qua(kq: dict) -> None:
         if ghi_chu:
             st.caption(ghi_chu)
 
+    if ma_chon == "mong":
+        _loa_he_thong(
+            "sys_replay",
+            "Bà con bấm nút loa để nghe lại.",
+            nhan="Nghe lại hướng dẫn",
+            tu_phat=False,
+        )
+
     if kq.get("tay"):
         with st.expander("📖 Xem chữ tiếng Tày"):
             st.caption("chữ Tày–Nùng hệ Latinh · bản dịch máy, chưa được duyệt")
@@ -736,6 +757,12 @@ def hien_ket_qua(kq: dict) -> None:
                 st.caption(f"Lỗi tiếng Tày: {kq['_loi_tay'][:200]}")
         if dg.get("chua_ro"):
             st.warning("Tài liệu **không nêu rõ**: " + "; ".join(dg["chua_ro"]))
+            _loa_he_thong(
+                "sys_unclear_law",
+                "Tài liệu gốc chưa nêu rõ điểm này. Bà con hỏi thêm cán bộ xã nhé.",
+                nhan="Nghe lưu ý chưa rõ",
+                tu_phat=False,
+            )
         for l in dg.get("luu_y", []):
             st.markdown(f"- {l}")
         if dg.get("cac_buoc"):
@@ -757,6 +784,15 @@ def hien_ket_qua(kq: dict) -> None:
             tg = kq.get("thoi_gian", {})
             st.caption("Thời gian xử lý: "
                        + "  ·  ".join(f"{k} {v:.1f}s" for k, v in tg.items()))
+
+    if ma_chon == "mong":
+        st.caption("ℹ️ Thông tin mang tính hướng dẫn tham khảo. Khi nộp hồ sơ, bà con kiểm tra lại với cán bộ xã.")
+        _loa_he_thong(
+            "sys_disclaimer",
+            "Thông tin mang tính hướng dẫn tham khảo. Bà con kiểm tra lại với cán bộ xã khi nộp hồ sơ.",
+            nhan="Nghe lưu ý tham khảo",
+            tu_phat=False,
+        )
 
     khung_danh_gia_cau_tra_loi(kq)
     nut_goi_can_bo(kq)
