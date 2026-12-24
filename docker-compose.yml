@@ -1,33 +1,84 @@
-# Cách chạy gọn nhất trên máy chủ của trường:
+# ==============================================================================
+# LUẬT GẦN BẢN — Docker Compose chuẩn VPS AlmaLinux 9 (2 vCPU · 4 GB RAM · 35 GB)
+# Tên miền production: https://luatganban.com/
 #
-#   1. Đặt khoá API vào tệp .env cùng thư mục:   GEMINI_API_KEY=xxxxx
-#   2. docker compose up -d
-#   3. Mở http://<địa-chỉ-máy-chủ>:8501
-#
-# Cập nhật khi có mã mới:   git pull && docker compose up -d --build
+# Cách chạy trên VPS:
+#   1. Đặt GEMINI_API_KEY=... trong tệp .env cùng thư mục
+#   2. docker compose up -d --build
+#   3. Dọn image cũ sau mỗi lần build để bảo vệ 14 GB ổ đĩa trống:
+#      docker image prune -f
+# ==============================================================================
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lgb_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-luatganban_db}
+      POSTGRES_USER: ${POSTGRES_USER:-lgb_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lgb_password_2026}
+      TZ: Asia/Ho_Chi_Minh
+    # Tối ưu RAM cho VPS 4 GB, không mở cổng 5432 ra internet công cộng
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "max_connections=50"
+      - "-c"
+      - "work_mem=4MB"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lgb_admin} -d ${POSTGRES_DB:-luatganban_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
   luatganban:
     build: .
     container_name: luatganban
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Chỉ bind nội bộ localhost để Nginx/Caddy trên VPS proxy HTTPS ra https://luatganban.com/
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     environment:
-      # Bắt buộc — khoá API Gemini
       GEMINI_API_KEY: ${GEMINI_API_KEY}
-      # Tuỳ chọn — để trống thì hệ thống tự dò model khả dụng
-      # LGB_MODEL_QUALITY: ""
-      # LGB_TTS_HMONG: "auto"
-      # LGB_NGUONG_TU_TIN: "0.55"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-luatganban_db}
+      POSTGRES_USER: ${POSTGRES_USER:-lgb_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lgb_password_2026}
+      LGB_CHI_HIEN_DA_DUYET: ${LGB_CHI_HIEN_DA_DUYET:-1}
+      LGB_ALLOW_MANIFEST_FALLBACK: ${LGB_ALLOW_MANIFEST_FALLBACK:-0}
     volumes:
-      # Giữ lại câu trả lời đã duyệt giữa các lần khởi động lại
+      # Named volume tương thích tốt với SELinux mặc định trên AlmaLinux 9
       - cache:/app/data/cache
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     deploy:
       resources:
         limits:
-          cpus: "1.0"
-          memory: 1G
+          cpus: "1.20"
+          memory: 1536M
 
 volumes:
+  pgdata:
   cache:
