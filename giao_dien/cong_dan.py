@@ -47,25 +47,14 @@ except ImportError:
 
 LINK_MESSENGER = "https://m.me/1231078760088554"
 
-# Tích hợp kết nối CSDL PostgreSQL an toàn để lọc bài đã duyệt
+# Tích hợp kết nối CSDL PostgreSQL an toàn để lọc bài đã duyệt (SEC-04 / CT-01)
+import os as _os
 try:
-    from core.database import get_db_connection
-    import psycopg2.extras
+    from core.database import lay_danh_sach_thu_tuc_cho_nguoi_dan as _db_lay_ds_nguoi_dan
+
     def lay_danh_sach_thu_tuc_cho_nguoi_dan(tu_khoa: str = ""):
         try:
-            conn = get_db_connection()
-            cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-            if tu_khoa.strip():
-                cur.execute(
-                    "SELECT * FROM thu_tuc_hanh_chinh WHERE (trang_thai = 'da_duyet' OR an = FALSE) AND (ten_thu_tuc ILIKE %s OR ma_thu_tuc ILIKE %s) ORDER BY id ASC",
-                    (f"%{tu_khoa.strip()}%", f"%{tu_khoa.strip()}%")
-                )
-            else:
-                cur.execute("SELECT * FROM thu_tuc_hanh_chinh WHERE trang_thai = 'da_duyet' OR an = FALSE ORDER BY id ASC")
-            rows = cur.fetchall()
-            cur.close()
-            conn.close()
-            return [dict(r) for r in rows]
+            return _db_lay_ds_nguoi_dan(tu_khoa)
         except Exception:
             return []
 except ImportError:
@@ -108,6 +97,17 @@ def _ghi_phan_hoi_khong_dinh_danh(loai: str, kq: dict) -> None:
         }
         with tep_log.open("a", encoding="utf-8") as f:
             f.write(json.dumps(ban_ghi, ensure_ascii=False) + "\n")
+        try:
+            from core.kpi import ghi_nhat_ky_khong_dinh_danh
+            ghi_nhat_ky_khong_dinh_danh(
+                hanh_dong="phan_hoi",
+                ma_thu_tuc=ban_ghi.get("ma_thu_tuc", ""),
+                ten_thu_tuc=ban_ghi.get("ten_thu_tuc", ""),
+                ngon_ngu=ban_ghi.get("ngon_ngu", ""),
+                ket_qua=ban_ghi.get("loai", ""),
+            )
+        except Exception:
+            pass
     except Exception:
         pass
 
@@ -600,10 +600,11 @@ def hien_ket_qua(kq: dict) -> None:
     if tuyen["can_can_bo"] or tt is None:
         cau_hoi = (tuyen.get("cau_hoi_lam_ro")
                    or "Bà con muốn hỏi về việc gì ạ? Bà con nói rõ hơn giúp máy nhé.")
+        import html as _html
         st.markdown(
             f'<div style="font-size:22px;line-height:1.6;padding:14px 16px;'
             f'background:#FFF8E1;border-left:5px solid #F0A500;border-radius:8px;">'
-            f'❓ {cau_hoi}</div>',
+            f'❓ {_html.escape(str(cau_hoi))}</div>',
             unsafe_allow_html=True,
         )
         loa(cau_hoi, nhan="Nghe câu hỏi", tu_phat=True)
@@ -613,8 +614,18 @@ def hien_ket_qua(kq: dict) -> None:
 
     dg = kq["don_gian"]
     st.success(f"🏷️ **{tt.ten}**")
+    chi_hien_da_duyet = _os.getenv("LGB_CHI_HIEN_DA_DUYET", "1") == "1"
     if dg.get("_da_duyet"):
         st.caption(f"✅ Nội dung đã được **{dg.get('_nguoi_duyet','cán bộ')}** duyệt.")
+    elif chi_hien_da_duyet and not auth.nguoi_dang_nhap():
+        st.warning(
+            "Nội dung hướng dẫn cho thủ tục này đang chờ cán bộ tư pháp kiểm duyệt (nguyên tắc CT-01). "
+            "Bà con vui lòng bấm nút bên dưới để được cán bộ hỗ trợ trực tiếp."
+        )
+        nut_goi_can_bo(kq)
+        return
+    else:
+        st.info("⚠️ Bản xem trước dành cho cán bộ — nội dung này chưa được ký duyệt để phát cho người dân.")
 
     with st.container(border=True):
         st.markdown('<div class="the-tra-loi">', unsafe_allow_html=True)
