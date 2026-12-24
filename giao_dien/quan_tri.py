@@ -44,12 +44,18 @@ except ImportError:
 
 # Nhập các hàm DB từ core.database an toàn
 try:
-    from core.database import (can_bo_cap_nhat_thu_tuc, 
-                               admin_lay_danh_sach_theo_trang_thai, 
-                               admin_duyet_hoac_tu_choi,
-                               get_db_connection)
+    from core.database import (
+        can_bo_cap_nhat_thu_tuc,
+        can_bo_doi_ten_thu_tuc,
+        lay_tat_ca_thu_tuc,
+        admin_lay_danh_sach_theo_trang_thai,
+        admin_duyet_hoac_tu_choi,
+        get_db_connection,
+    )
 except ImportError:
     can_bo_cap_nhat_thu_tuc = None
+    can_bo_doi_ten_thu_tuc = None
+    lay_tat_ca_thu_tuc = None
     admin_lay_danh_sach_theo_trang_thai = None
     admin_duyet_hoac_tu_choi = None
     get_db_connection = None
@@ -74,10 +80,11 @@ TAB_DEF = [
     ("tu_vung_giong",    "🗣️ Từ vựng & giọng đọc"),
     ("bo_nho_tam",       "🧹 Bộ nhớ tạm"),
     ("phan_hoi",         "💬 Phản hồi & Nhật ký (IS-02)"),
+    ("kpi",              "📈 Bảng KPI tự động (KT12)"),
 ]
 duoc_phep = [
     (q, nhan) for q, nhan in TAB_DEF
-    if (q == "phan_hoi" and auth.quyen_cua(u)) or (q != "phan_hoi" and auth.co_quyen(q))
+    if (q in ("phan_hoi", "kpi") and auth.quyen_cua(u)) or (q not in ("phan_hoi", "kpi") and auth.co_quyen(q))
 ]
 if co_quyen_dang_dieu_khoan_ai_ngoai():
     duoc_phep.append(("dieu_khoan_ai_ngoai", "📄 Điều khoản AI ngoài"))
@@ -259,12 +266,7 @@ if "dieu_khoan_ai_ngoai" in tabs:
 if "kho_thu_tuc" in tabs:
     with tabs["kho_thu_tuc"]:
         try:
-            conn = get_db_connection()
-            cur = conn.cursor(cursor_factory=RealDictCursor)
-            cur.execute("SELECT * FROM thu_tuc_hanh_chinh ORDER BY id DESC")
-            ds_db = cur.fetchall()
-            cur.close()
-            conn.close()
+            ds_db = lay_tat_ca_thu_tuc() if lay_tat_ca_thu_tuc else []
         except Exception as e:
             st.error(f"Lỗi đọc DB: {e}")
             ds_db = []
@@ -324,22 +326,20 @@ if "kho_thu_tuc" in tabs:
                 key = r["Mã"]
                 cu = goc.get(key, {})
                 if str(r["Tên thủ tục"]).strip() != str(cu.get("Tên thủ tục", "")):
-                    if can_bo_cap_nhat_thu_tuc:
+                    if can_bo_doi_ten_thu_tuc:
                         try:
-                            can_bo_cap_nhat_thu_tuc(
+                            can_bo_doi_ten_thu_tuc(
                                 ma_tt=key,
-                                ten_tt=str(r["Tên thủ tục"]).strip(),
-                                nd_vi="Cán bộ đã đổi tên thủ tục",
-                                nd_hmong="",
-                                sdt_can_bo="",
-                                nguoi_thuc_hien=u.get('ten_dang_nhap', 'can_bo')
+                                ten_tt_moi=str(r["Tên thủ tục"]).strip(),
+                                nguoi_thuc_hien=u.get("ten_dang_nhap", "can_bo"),
                             )
                             n += 1
                         except Exception as e:
                             st.error(f"Lỗi: {e}")
             if n > 0:
-                st.success(f"Đã cập nhật {n} thủ tục và chuyển sang chế độ CHỜ DUYỆT.")
+                kb.reload_kb()
                 st.cache_data.clear()
+                st.success(f"Đã đổi tên {n} thủ tục (giữ nguyên nội dung gốc) và chuyển sang CHỜ DUYỆT.")
                 st.rerun()
 
 
@@ -359,12 +359,22 @@ if "cap_nhat_du_lieu" in tabs:
 
         if uploaded_files:
             saved_count = 0
+            EXCEL_DIR.mkdir(parents=True, exist_ok=True)
             for uploaded_file in uploaded_files:
-                target_path = EXCEL_DIR / uploaded_file.name
+                raw_bytes = uploaded_file.getbuffer()
+                if len(raw_bytes) > GIOI_HAN_TEP:
+                    st.error(f"❌ Tệp `{uploaded_file.name}` vượt quá giới hạn {GIOI_HAN_TEP // (1024 * 1024)} MB.")
+                    continue
+                safe_name = Path(uploaded_file.name).name
+                if not safe_name or safe_name in (".", ".."):
+                    st.error(f"❌ Tên tệp không hợp lệ: `{uploaded_file.name}`.")
+                    continue
+                target_path = EXCEL_DIR / safe_name
                 with open(target_path, "wb") as f:
-                    f.write(uploaded_file.getbuffer())
+                    f.write(raw_bytes)
                 saved_count += 1
-            st.success(f"✅ Đã tải lên thành công {saved_count} tệp vào thư mục `file_dichvucong/`!")
+            if saved_count:
+                st.success(f"✅ Đã tải lên thành công {saved_count} tệp vào thư mục `file_dichvucong/`!")
 
         st.divider()
         st.markdown("### 📂 Danh sách tệp nguồn hiện có trên máy chủ")
@@ -392,6 +402,7 @@ if "cap_nhat_du_lieu" in tabs:
                         st.success("🎉 Trích xuất và bóc tách dữ liệu thành công!")
                         if res.stdout.strip():
                             st.code(res.stdout)
+                        kb.reload_kb()
                         st.cache_data.clear()
                     else:
                         st.error("Có lỗi xảy ra trong quá trình bóc tách:")
@@ -424,10 +435,14 @@ if "cau_tra_loi" in tabs:
                         col1, col2 = st.columns(2)
                         if col1.button("✅ Phê duyệt (Hiển thị ngay)", key=f"duyet_{r['ma_thu_tuc']}", type="primary"):
                             admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "da_duyet", u.get("ten_dang_nhap", "admin"))
-                            st.success("Đã phê duyệt.")
+                            kb.reload_kb()
+                            st.cache_data.clear()
+                            st.success("Đã phê duyệt và cập nhật ngay lên trang người dân.")
                             st.rerun()
                         if col2.button("❌ Từ chối", key=f"tu_choi_{r['ma_thu_tuc']}"):
                             admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "tu_choi", u.get("ten_dang_nhap", "admin"))
+                            kb.reload_kb()
+                            st.cache_data.clear()
                             st.warning("Đã từ chối.")
                             st.rerun()
             else:
@@ -435,11 +450,20 @@ if "cau_tra_loi" in tabs:
 
             if ds_da_duyet:
                 st.markdown("---")
-                st.markdown("### Danh sách bài ĐÃ duyệt (Có thể gỡ xuống)")
-                for r in ds_da_duyet[:10]:
+                st.markdown(f"### Danh sách bài ĐÃ duyệt ({len(ds_da_duyet)} thủ tục — có thể gỡ xuống)")
+                tu_khoa_duyet = st.text_input("🔎 Lọc bài đã duyệt theo mã hoặc tên", key="loc_da_duyet").strip().lower()
+                ds_hien_duyet = [
+                    r for r in ds_da_duyet
+                    if not tu_khoa_duyet
+                    or tu_khoa_duyet in (r.get("ma_thu_tuc") or "").lower()
+                    or tu_khoa_duyet in (r.get("ten_thu_tuc") or "").lower()
+                ]
+                for r in ds_hien_duyet:
                     with st.expander(f"✅ {r['ma_thu_tuc']} - {r['ten_thu_tuc']}"):
                         if st.button("Hủy phê duyệt (Gỡ khỏi Web)", key=f"huy_{r['ma_thu_tuc']}"):
                             admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "tu_choi", u.get("ten_dang_nhap", "admin"))
+                            kb.reload_kb()
+                            st.cache_data.clear()
                             st.rerun()
         else:
             st.error("Chưa kết nối được Database.")
@@ -595,3 +619,76 @@ if "phan_hoi" in tabs:
                 type="primary",
                 use_container_width=True,
             )
+
+
+# =========================================================== 7 · BẢNG KPI TỰ ĐỘNG (KT12)
+if "kpi" in tabs:
+    with tabs["kpi"]:
+        from core.kpi import doc_nhat_ky, doc_phan_hoi, tinh_chi_so_kpi
+
+        st.subheader("📈 Bảng KPI tự động — Luật Gần Bản (KT12)")
+        st.caption(
+            "Tổng hợp tự động các chỉ số K11 (kiểm duyệt), M1 (lượt tương tác), M2 (mức độ hiểu) "
+            "và M3 (tốc độ phản hồi ≤ 5 giây) từ PostgreSQL và nhật ký không định danh."
+        )
+
+        try:
+            ds_kpi_db = lay_tat_ca_thu_tuc() if lay_tat_ca_thu_tuc else []
+        except Exception:
+            ds_kpi_db = []
+        kpi = tinh_chi_so_kpi(ds_kpi_db, doc_phan_hoi(), doc_nhat_ky())
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("K11 · Đã duyệt / Tổng", f"{kpi['so_da_duyet']}/{kpi['tong_thu_tuc']}", f"{kpi['ty_le_duyet_k11']}%")
+        c2.metric("M1 · Tổng lượt tương tác", kpi["tong_luot_tra_cuu_m1"])
+        c3.metric(
+            "M2 · Tỷ lệ hiểu được",
+            f"{kpi['ty_le_hieu']}%" if kpi["ty_le_hieu"] is not None else "—",
+            f"Chưa hiểu: {kpi['ty_le_chua_hieu_m2']}%" if kpi["ty_le_chua_hieu_m2"] is not None else "Chưa có đánh giá",
+        )
+        c4.metric(
+            "M3 · Phản hồi TB",
+            f"{kpi['tb_phan_hoi_s_m3']}s" if kpi["tb_phan_hoi_s_m3"] is not None else "—",
+            "Đạt ≤ 5s" if kpi["dat_muc_tieu_m3"] else ("Cần tối ưu" if kpi["dat_muc_tieu_m3"] is False else "Chưa có mẫu"),
+        )
+
+        st.divider()
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.markdown("**Phân bố theo ngôn ngữ**")
+            if kpi["theo_ngon_ngu"]:
+                df_nn = pd.DataFrame(
+                    [{"Ngôn ngữ": k, "Số lượt": v} for k, v in kpi["theo_ngon_ngu"].items()]
+                )
+                st.dataframe(df_nn, use_container_width=True, hide_index=True)
+            else:
+                st.info("Chưa có dữ liệu ngôn ngữ.")
+        with col_b:
+            st.markdown("**Top thủ tục được quan tâm**")
+            if kpi["top_thu_tuc"]:
+                df_top = pd.DataFrame(
+                    [{"Thủ tục": ten, "Số lượt": sl} for ten, sl in kpi["top_thu_tuc"]]
+                )
+                st.dataframe(df_top, use_container_width=True, hide_index=True)
+            else:
+                st.info("Chưa có dữ liệu lượt tra cứu.")
+
+        st.divider()
+        bang_kpi_xuat = pd.DataFrame([
+            {"Chỉ số": "K11 - Thủ tục đã duyệt", "Giá trị": f"{kpi['so_da_duyet']}/{kpi['tong_thu_tuc']} ({kpi['ty_le_duyet_k11']}%)"},
+            {"Chỉ số": "Thủ tục chờ duyệt", "Giá trị": kpi["so_cho_duyet"]},
+            {"Chỉ số": "Thủ tục bị từ chối / ẩn", "Giá trị": kpi["so_tu_choi"]},
+            {"Chỉ số": "M1 - Tổng lượt tương tác không định danh", "Giá trị": kpi["tong_luot_tra_cuu_m1"]},
+            {"Chỉ số": "M2 - Đánh giá Hiểu được", "Giá trị": kpi["so_hieu"]},
+            {"Chỉ số": "M2 - Đánh giá Chưa hiểu", "Giá trị": kpi["so_chua_hieu"]},
+            {"Chỉ số": "M2 - Lượt yêu cầu cán bộ / Messenger", "Giá trị": kpi["so_can_can_bo"]},
+            {"Chỉ số": "M3 - Thời gian phản hồi trung bình (giây)", "Giá trị": kpi["tb_phan_hoi_s_m3"] if kpi["tb_phan_hoi_s_m3"] is not None else "N/A"},
+        ])
+        st.download_button(
+            label="⬇️ Xuất báo cáo KPI tự động (CSV — KT12)",
+            data=bang_kpi_xuat.to_csv(index=False).encode("utf-8-sig"),
+            file_name=f"bao_cao_KPI_LGB_{datetime.now().strftime('%Y%m%d')}.csv",
+            mime="text/csv",
+            type="primary",
+            use_container_width=True,
+        )
