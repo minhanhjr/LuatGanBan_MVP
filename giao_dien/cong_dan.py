@@ -168,7 +168,7 @@ def _audio_b64(duong_dan: str) -> tuple[str, str]:
     p = Path(duong_dan)
     if not p.exists():
         return "", ""
-ext = p.suffix.lower()
+    ext = p.suffix.lower()
     mime = "audio/mpeg" if ext == ".mp3" else ("audio/mp4" if ext in (".m4a", ".mp4") else "audio/wav")
     return base64.b64encode(p.read_bytes()).decode(), mime
 
