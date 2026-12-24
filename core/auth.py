@@ -173,10 +173,27 @@ def _dem_admin(users: dict[str, dict]) -> int:
                if u.get("vai_tro") == "admin" and u.get("kich_hoat", True))
 
 
-# ------------------------------------------------------------ Dùng trong app
+# ------------------------------------------------------------ Dùng trong app (SEC-03)
+def _dong_bo_phien(session_state) -> dict | None:
+    """Đọc lại bản ghi tài khoản mới nhất từ ổ đĩa để thu hồi quyền/khoá có hiệu lực ngay."""
+    u_cu = session_state.get("nguoi_dung")
+    if not u_cu:
+        return None
+    ten = u_cu.get("ten_dang_nhap")
+    if not ten:
+        session_state.pop("nguoi_dung", None)
+        return None
+    fresh = doc_users().get(ten)
+    if not fresh or not fresh.get("kich_hoat", True):
+        session_state.pop("nguoi_dung", None)
+        return None
+    session_state["nguoi_dung"] = fresh
+    return fresh
+
+
 def nguoi_dang_nhap():
     import streamlit as st
-    return st.session_state.get("nguoi_dung")
+    return _dong_bo_phien(st.session_state)
 
 
 def la_admin() -> bool:
