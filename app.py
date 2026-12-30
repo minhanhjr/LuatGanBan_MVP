@@ -17,6 +17,7 @@ import streamlit as st
 from streamlit.components.v1 import html as _html
 
 from core import auth
+from giao_dien.doi_tac import hien_thi_doi_tac_bao_tro
 from giao_dien.van_ban_ui import co_quyen_dang_dieu_khoan_ai_ngoai
 
 ROOT = Path(__file__).resolve().parent
@@ -274,16 +275,24 @@ _html("""
 
 
 @st.cache_data(show_spinner=False)
-def _logo_b64() -> str:
-    p = ROOT / "logo_hoc_vien.png"
-    return base64.b64encode(p.read_bytes()).decode() if p.exists() else ""
+def _bieu_tuong_thuong_hieu_b64() -> str:
+    """Biểu tượng cán cân công lý tối giản cho header (không dùng logo trường)."""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+        '<circle cx="12" cy="12" r="11" fill="#003366"/>'
+        '<path d="M12 6v12M8.5 18h7M7 9.5h10M7 9.5l-2 4.2a2.2 2.2 0 0 0 4 0l-2-4.2Z'
+        'M17 9.5l-2 4.2a2.2 2.2 0 0 0 4 0l-2-4.2Z" '
+        'stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        '</svg>'
+    )
+    return base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 
 def header() -> None:
     """Header một dòng — nhường toàn bộ màn hình cho nút micro."""
-    b64 = _logo_b64()
-    img = (f'<img src="data:image/png;base64,{b64}" alt="" width="26" height="26" '
-           f'style="width:26px;height:26px;object-fit:contain;">' if b64 else "")
+    b64 = _bieu_tuong_thuong_hieu_b64()
+    img = (f'<img src="data:image/svg+xml;base64,{b64}" alt="" width="26" height="26" '
+           f'style="width:26px;height:26px;object-fit:contain;">')
     st.html(
         f'<div class="lgb-header notranslate" translate="no">{img}'
         f'<span class="lgb-ten">LUẬT GẦN BẢN</span>'
@@ -407,4 +416,5 @@ if auth.la_admin():
 
 # Chạy điều hướng ẩn sidebar, quản lý các trang thông qua nút điều hướng trong giao diện
 st.navigation(trang, position="hidden").run()
+hien_thi_doi_tac_bao_tro(hien_apag=True)
 hien_thi_lien_ket_xa_hoi()
