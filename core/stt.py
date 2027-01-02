@@ -8,7 +8,7 @@ import io
 
 from google.genai import types
 
-from core.llm import chon_model, danh_sach_model, get_client
+from core.llm import goi_gemini_raw
 
 PROMPT_VI = (
     "Đây là ghi âm của người dân tộc thiểu số nói tiếng Việt ở vùng cao, "
@@ -62,24 +62,7 @@ def stt_gemini(audio_bytes: bytes, *, ten_file: str = "rec.wav", tieng_mong: boo
     ngon_ngu = ngon_ngu or ("mong" if tieng_mong else "viet")
     part = types.Part.from_bytes(data=audio_bytes, mime_type=_mime(ten_file))
     noi_dung = [_PROMPT_THEO_TIENG.get(ngon_ngu, PROMPT_VI), part]
-    ten_model = chon_model("stt")
-    for lan in range(2):
-        try:
-            resp = get_client().models.generate_content(
-                model=ten_model, contents=noi_dung,
-                config=types.GenerateContentConfig(temperature=0.0),
-            )
-            return (resp.text or "").strip()
-        except Exception as e:
-            s = str(e).lower()
-            if lan == 0 and ("404" in s or "not_found" in s or "no longer available" in s):
-                danh_sach_model(lam_moi=True)          # model bị gỡ -> dò lại
-                moi = chon_model("stt")
-                if moi != ten_model:
-                    ten_model = moi
-                    continue
-            raise
-    return ""
+    return goi_gemini_raw(noi_dung, vai_tro="stt", temperature=0.0, max_retry=2)
 
 
 def stt_du_phong(audio_file) -> str:

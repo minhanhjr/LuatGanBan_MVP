@@ -26,8 +26,9 @@ from psycopg2.extras import RealDictCursor
 from core import auth, kb, ngon_ngu as NN
 from core.config import (AUDIO_BANK, CACHE_AUDIO, CACHE_SIMPLIFIED,
                          DANH_MUC_THU_TUC, ROOT)
-from core.llm import (LoiQuota, danh_sach_model, ly_do_chan, model_dang_dung,
-                        so_den, xoa_so_den)
+from core.llm import (LoiQuota, danh_sach_model, dat_che_do_llm, ly_do_chan,
+                        model_dang_dung, so_den, thu_khoi_phuc_paid_ngay,
+                        trang_thai_llm, xoa_so_den)
 from core.simplify import CAU_HOI_MAC_DINH, _cache_file, don_gian_hoa, xoa_cache_duyet_db
 from core.translate import GLOSSARY_FILE
 from giao_dien.van_ban_ui import (
@@ -533,12 +534,62 @@ if "tu_vung_giong" in tabs:
             except Exception as exc:
                 st.warning(f"Không đọc được chỉ mục audio_bank: {exc}")
 
-        st.markdown("### Trạng thái Mô hình LLM & Giọng đọc")
+        st.markdown("### Trạng thái Mô hình LLM & Tự động chuyển Credit ↔ Free")
         try:
+            tt_llm = trang_thai_llm()
             current_model = model_dang_dung()
-            st.info(f"Model Gemini đang sử dụng: **{current_model}**")
-        except Exception:
-            st.info("Không lấy được tên model hiện tại.")
+            nhan_che_do = {
+                "auto": "Auto (ưu tiên Paid Credit, hết tự chuyển Free & tự dò lại)",
+                "paid": "Chỉ dùng Key Paid (Credit)",
+                "free": "Chỉ dùng Key Free (AI Studio Free Tier)",
+            }
+            c_l1, c_l2, c_l3 = st.columns(3)
+            c_l1.metric("Chế độ key", tt_llm["che_do"].upper())
+            c_l2.metric(
+                "Đang phục vụ",
+                "💳 Key Paid" if tt_llm["dang_dung"] == "paid" else ("🆓 Key Free" if tt_llm["dang_dung"] == "free" else "Chưa có key"),
+            )
+            c_l3.metric(
+                "Key dự phòng Free",
+                "Đã cấu hình" if tt_llm["co_key_free"] else "Chưa cài (.env)",
+            )
+            if tt_llm["paid_het_credit"]:
+                st.warning(
+                    f"Key Paid đang tạm đánh dấu hết credit/quota (tự thử lại sau {tt_llm['con_lai_giay_thu_lai']}s). "
+                    + (f"Chi tiết: `{tt_llm['ly_do_paid']}`" if tt_llm["ly_do_paid"] else "")
+                )
+            elif not tt_llm["co_key_free"]:
+                st.info("Mẹo: Thêm `GEMINI_API_KEY_FREE=...` vào `/opt/luatganban/.env` để tự động chuyển sang bản Free ngay khi hết credit.")
+            st.caption(f"Model đang chọn: **{current_model}** · {nhan_che_do.get(tt_llm['che_do'], '')}")
+
+            if auth.la_admin():
+                ca1, ca2 = st.columns([2, 1])
+                chon_cd = ca1.selectbox(
+                    "Chế độ chuyển đổi key Gemini",
+                    options=["auto", "paid", "free"],
+                    index=["auto", "paid", "free"].index(tt_llm["che_do"]),
+                    format_func=lambda x: nhan_che_do[x],
+                    key="sel_che_do_llm",
+                )
+                if ca1.button("💾 Áp dụng chế độ Gemini", key="btn_luu_che_do_llm"):
+                    try:
+                        dat_che_do_llm(chon_cd)
+                        xoa_so_den()
+                        st.success(f"Đã chuyển sang chế độ `{chon_cd}`.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Không lưu được chế độ: {exc}")
+                with ca2:
+                    st.write("")
+                    st.write("")
+                    if st.button("🔄 Kiểm tra lại Credit ngay", key="btn_probe_paid_llm"):
+                        ok_p, msg_p = thu_khoi_phuc_paid_ngay()
+                        if ok_p:
+                            st.success(msg_p)
+                        else:
+                            st.warning(msg_p)
+        except Exception as exc:
+            st.info(f"Không lấy được trạng thái LLM hiện tại: {exc}")
 
 
 # =========================================================== 5 · BỘ NHỚ TẠM

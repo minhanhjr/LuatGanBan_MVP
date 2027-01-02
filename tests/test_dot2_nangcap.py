@@ -38,25 +38,17 @@ def _ensure_stubs():
             st.session_state = {}
             sys.modules["streamlit"] = st
 
-    if "google" not in sys.modules:
-        try:
-            from google import genai  # noqa: F401
-        except ImportError:
-            g = types.ModuleType("google")
-            genai = types.ModuleType("google.genai")
-            genai.Client = mock.MagicMock()
-            gtypes = types.ModuleType("google.genai.types")
-            gtypes.GenerateContentConfig = lambda **kw: kw
-            genai.types = gtypes
-            g.genai = genai
-            sys.modules["google"] = g
-            sys.modules["google.genai"] = genai
-            sys.modules["google.genai.types"] = gtypes
+    try:
+        from google.genai import types as _gt  # noqa: F401
+        if not hasattr(_gt, "Part"):
+            _gt.Part = types.SimpleNamespace(from_bytes=lambda **kw: kw)
+    except Exception:
+        pass
 
 
 _ensure_stubs()
 
-from core import database, kb, ngon_ngu, simplify, stt, translate, tts  # noqa: E402
+from core import database, kb, llm, ngon_ngu, router, simplify, stt, translate, tts  # noqa: E402
 from tools import tao_audio_mms  # noqa: E402
 
 
@@ -264,6 +256,117 @@ class TestDot2NangCap(unittest.TestCase):
 
         req = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
         self.assertTrue(any(ln.strip().startswith("edge-tts") for ln in req.splitlines()))
+
+    def test_08_tu_dong_chuyen_paid_va_free_key(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            orig_mode_file = llm.LLM_MODE_FILE
+            orig_cache_models = llm.CACHE_MODELS
+            orig_retry_sec = llm.THOI_HAN_KIEM_TRA_CREDIT
+            orig_clients = dict(llm._clients)
+            orig_da_chon = {k: dict(v) for k, v in llm._da_chon_tier.items()}
+            orig_ds = dict(llm._danh_sach_tier)
+            orig_sd = dict(llm._so_den_tier)
+            try:
+                llm.LLM_MODE_FILE = tmp / "llm_mode.json"
+                llm.CACHE_MODELS = tmp / "models.json"
+                llm.THOI_HAN_KIEM_TRA_CREDIT = 60.0
+                llm._clients.clear()
+                llm._da_chon_tier = {"paid": {}, "free": {}}
+                llm._danh_sach_tier = {"paid": ["gemini-2.5-flash"], "free": ["gemini-2.5-flash"]}
+                llm._so_den_tier = {"paid": {}, "free": {}}
+
+                paid_has_credit = False
+                calls = []
+
+                def make_client(tier_name):
+                    def gen_content(**kw):
+                        calls.append(tier_name)
+                        if tier_name == "paid" and not paid_has_credit:
+                            raise RuntimeError(
+                                "402 RESOURCE_EXHAUSTED. Your prepayment credits are depleted."
+                            )
+                        return types.SimpleNamespace(text=f"ok-{tier_name}")
+
+                    cli = mock.MagicMock()
+                    cli.models.generate_content.side_effect = gen_content
+                    return cli
+
+                clients_by_tier = {"paid": make_client("paid"), "free": make_client("free")}
+
+                with mock.patch.dict(os.environ, {
+                    "GEMINI_API_KEY": "paid-key-1",
+                    "GEMINI_API_KEY_FREE": "free-key-2",
+                }), mock.patch.object(llm, "get_client", side_effect=lambda api_key=None, tier=None: clients_by_tier[tier or "paid"]):
+                    # 1. Hết credit Paid -> tự chuyển sang Free ngay trong cùng 1 lần gọi
+                    out1 = llm.goi_gemini("Xin chao", cache_dir=None)
+                    self.assertEqual(out1, "ok-free")
+                    self.assertEqual(calls, ["paid", "free"])
+                    st1 = llm.trang_thai_llm()
+                    self.assertTrue(st1["paid_het_credit"])
+                    self.assertEqual(st1["dang_dung"], "free")
+                    self.assertEqual(st1["che_do"], "auto")
+
+                    # 2. Trong thời gian cooldown -> đi thẳng vào Free, không chạm Paid
+                    calls.clear()
+                    out2 = llm.goi_gemini("Hoi tiep", cache_dir=None)
+                    self.assertEqual(out2, "ok-free")
+                    self.assertEqual(calls, ["free"])
+
+                    # 3. STT dùng chung luồng auto Paid -> Free
+                    stt_out = stt.stt_gemini(b"fakewav", ten_file="a.wav")
+                    self.assertEqual(stt_out, "ok-free")
+
+                    # 4. Hết cooldown & người dùng đã nạp thêm credit -> tự thử lại Paid và chuyển lại chế độ auto ưu tiên Paid
+                    paid_has_credit = True
+                    state = llm._doc_trang_thai_file()
+                    state["paid_het_credit_luc"] = llm.time.time() - 120.0
+                    llm._luu_trang_thai_file(state)
+
+                    calls.clear()
+                    out3 = llm.goi_gemini("Sau khi nap credit", cache_dir=None)
+                    self.assertEqual(out3, "ok-paid")
+                    self.assertEqual(calls, ["paid"])
+                    st3 = llm.trang_thai_llm()
+                    self.assertFalse(st3["paid_het_credit"])
+                    self.assertEqual(st3["dang_dung"], "paid")
+                    self.assertEqual(st3["che_do"], "auto")
+
+                    # 5. Đổi chế độ thủ công & kiểm tra probe hồi phục ngay + offline router fallback
+                    self.assertEqual(llm.dat_che_do_llm("free"), "free")
+                    ok_probe, _ = llm.thu_khoi_phuc_paid_ngay()
+                    self.assertTrue(ok_probe)
+                    self.assertEqual(llm.trang_thai_llm()["che_do"], "auto")
+                    self.assertEqual(llm.trang_thai_llm()["dang_dung"], "paid")
+
+                    # Nếu probe gặp lại 402 -> tự đánh dấu hết credit và tiếp tục bản Free
+                    paid_has_credit = False
+                    ok_probe2, _ = llm.thu_khoi_phuc_paid_ngay()
+                    self.assertFalse(ok_probe2)
+                    self.assertEqual(llm.goi_gemini("Van chay ban free", cache_dir=None), "ok-free")
+
+                fake_kb = {
+                    "1.001193": kb.ThuTuc(key="1.001193", ma_thu_tuc="1.001193", ten="Thủ tục đăng ký khai sinh", nhom=["KHAI_SINH"], trang_thai="da_duyet"),
+                    "1.000656": kb.ThuTuc(key="1.000656", ma_thu_tuc="1.000656", ten="Thủ tục đăng ký khai tử", nhom=["KHAI_TU"], trang_thai="da_duyet"),
+                }
+                with mock.patch.object(router, "phan_loai_nhom", side_effect=llm.LoiQuota("402")), \
+                     mock.patch.object(router, "_tat_ca_thu_tuc", return_value=[]), \
+                     mock.patch.object(router, "theo_key", side_effect=lambda k: fake_kb.get(k)):
+                    r_ks = router.dinh_tuyen("vợ tôi mới đẻ em bé ở nhà, muốn đi làm giấy khai sinh cho con")
+                    self.assertIsNotNone(r_ks.get("thu_tuc"))
+                    self.assertEqual(r_ks["thu_tuc"].key, "1.001193")
+                    r_kt = router.dinh_tuyen("làm giấy chứng tử cho người mất")
+                    self.assertIsNotNone(r_kt.get("thu_tuc"))
+                    self.assertEqual(r_kt["thu_tuc"].key, "1.000656")
+            finally:
+                llm.LLM_MODE_FILE = orig_mode_file
+                llm.CACHE_MODELS = orig_cache_models
+                llm.THOI_HAN_KIEM_TRA_CREDIT = orig_retry_sec
+                llm._clients.clear()
+                llm._clients.update(orig_clients)
+                llm._da_chon_tier = orig_da_chon
+                llm._danh_sach_tier = orig_ds
+                llm._so_den_tier = orig_sd
 
 
 if __name__ == "__main__":

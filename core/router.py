@@ -145,6 +145,63 @@ def _khop_truc_tiep_hoac_tu_khoa(cau_noi: str, *, chi_khop_chinh_xac: bool = Fal
     return None
 
 
+def _khop_du_phong_offline(cau_noi: str) -> tuple[str, ThuTuc, float] | None:
+    """Dự phòng an toàn khi cả Paid/Free Gemini đều gián đoạn: khớp ý định phổ thông rõ ràng."""
+    cau_ch = _chuan_hoa(cau_noi)
+    if not cau_ch:
+        return None
+    nuoc_ngoai = any(k in cau_ch for k in ("nuoc ngoai", "o nuoc ngoai", "ngoai quoc"))
+    bien_gioi = "bien gioi" in cau_ch
+    luu_dong = "luu dong" in cau_ch
+    lam_lai = any(k in cau_ch for k in ("dang ky lai", "lam lai", "cap lai"))
+    ban_sao = any(k in cau_ch for k in ("ban sao", "trich luc"))
+
+    ung_vien: list[tuple[str, str, float]] = []
+    if any(k in cau_ch for k in ("khai sinh", "moi sinh", "moi de", "sinh con", "de em be", "giay chung sinh")):
+        if ban_sao and not lam_lai:
+            ung_vien.append(("KHAI_SINH", "2.000635", 0.85))
+        elif nuoc_ngoai and lam_lai:
+            ung_vien.append(("KHAI_SINH", "2.000522", 0.82))
+        elif bien_gioi:
+            ung_vien.append(("KHAI_SINH", "1.000110", 0.82))
+        elif nuoc_ngoai:
+            ung_vien.append(("KHAI_SINH", "2.000528", 0.82))
+        elif luu_dong:
+            ung_vien.append(("KHAI_SINH", "1.003583", 0.85))
+        elif lam_lai:
+            ung_vien.append(("KHAI_SINH", "1.004884", 0.85))
+        elif not any(k in cau_ch for k in ("nhan cha", "nhan me", "nhan con")):
+            ung_vien.append(("KHAI_SINH", "1.001193", 0.82))
+    elif any(k in cau_ch for k in ("khai tu", "chung tu", "nguoi mat", "qua doi", "nguoi chet")):
+        if nuoc_ngoai and lam_lai:
+            ung_vien.append(("KHAI_TU", "2.000497", 0.82))
+        elif bien_gioi:
+            ung_vien.append(("KHAI_TU", "1.004827", 0.82))
+        elif nuoc_ngoai:
+            ung_vien.append(("KHAI_TU", "1.001766", 0.82))
+        elif luu_dong:
+            ung_vien.append(("KHAI_TU", "1.000419", 0.85))
+        elif lam_lai:
+            ung_vien.append(("KHAI_TU", "1.005461", 0.85))
+        else:
+            ung_vien.append(("KHAI_TU", "1.000656", 0.82))
+    elif any(k in cau_ch for k in ("ket hon", "lay vo", "lay chong", "lam giay cuoi")):
+        if bien_gioi:
+            ung_vien.append(("KET_HON", "1.000094", 0.82))
+        elif nuoc_ngoai:
+            ung_vien.append(("KET_HON", "2.000806", 0.82))
+        elif luu_dong:
+            ung_vien.append(("KET_HON", "1.000593", 0.85))
+        else:
+            ung_vien.append(("KET_HON", "1.000894", 0.82))
+
+    for nhom, ma, diem in ung_vien:
+        tt = theo_key(ma)
+        if tt is not None and not getattr(tt, "an", False):
+            return nhom, tt, diem
+    return None
+
+
 def phan_loai_nhom(cau_noi: str) -> dict:
     prompt = (
         "Các nhóm thủ tục:\n"
@@ -195,7 +252,7 @@ def dinh_tuyen(cau_noi: str) -> dict:
     try:
         r1 = phan_loai_nhom(cau_noi)
     except Exception:
-        khop_du_phong = _khop_truc_tiep_hoac_tu_khoa(cau_noi, chi_khop_chinh_xac=False)
+        khop_du_phong = _khop_truc_tiep_hoac_tu_khoa(cau_noi, chi_khop_chinh_xac=False) or _khop_du_phong_offline(cau_noi)
         if khop_du_phong:
             nhom_k, tt_k, diem_k = khop_du_phong
             return {
