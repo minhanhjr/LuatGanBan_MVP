@@ -148,27 +148,25 @@ with tab_quyen:
 
     st.divider()
     st.caption("Mật khẩu được băm bằng PBKDF2-HMAC-SHA256, 200.000 vòng, muối riêng "
-               "cho từng tài khoản. File `data/users.json` không chứa mật khẩu dạng "
-               "chữ thường — nhưng vẫn nên để ngoài Git.")
-    if st.button("⚠️ Khôi phục tài khoản khởi tạo (ghi đè toàn bộ)"):
-        auth.khoi_tao_mac_dinh(ghi_de=True)
-        st.success("Đã khôi phục. Hãy đăng xuất rồi đăng nhập lại.")
+               "cho từng tài khoản. File tài khoản nằm trong vùng lưu trữ bền vững "
+               "`data/cache/ben_vung/users.json` (ngoài Git).")
+    with st.expander("⚠️ Khôi phục tài khoản khởi tạo (ghi đè toàn bộ)"):
+        st.warning("Thao tác này sẽ ghi đè toàn bộ danh sách tài khoản hiện tại về trạng thái mặc định ban đầu.")
+        xn_kp = st.text_input("Gõ `KHOI_PHUC` để xác nhận", key="xn_khoi_phuc_mac_dinh")
+        if st.button("Xác nhận khôi phục tài khoản khởi tạo", disabled=(xn_kp.strip() != "KHOI_PHUC")):
+            auth.khoi_tao_mac_dinh(ghi_de=True)
+            st.success("Đã khôi phục. Hãy đăng xuất rồi đăng nhập lại.")
 
 # =========================================================== NHẬT KÝ KHÔNG ĐỊNH DANH
 with tab_log:
     st.subheader("📜 Nhật ký hệ thống không định danh")
     st.caption("Ghi nhận các yêu cầu tra cứu và thao tác trên hệ thống nhằm phục vụ cải thiện chất lượng dịch vụ mà tuyệt đối không lưu giữ danh tính hay thông tin cá nhân của người dân.")
-    
+
     try:
-        from core.config import DATA
-        log_file = DATA / "nhat_ky_khong_dinh_danh.json"
-        if log_file.exists():
-            import json
-            logs = json.loads(log_file.read_text(encoding="utf-8"))
-            if logs:
-                st.dataframe(pd.DataFrame(logs), use_container_width=True, hide_index=True)
-            else:
-                st.info("Chưa có bản ghi nhật ký không định danh nào.")
+        from core.kpi import doc_nhat_ky
+        logs = doc_nhat_ky()
+        if logs:
+            st.dataframe(pd.DataFrame(logs), use_container_width=True, hide_index=True)
         else:
             st.info("Hệ thống chưa ghi nhận lịch sử tra cứu nào hoặc tệp nhật ký trống.")
     except Exception:

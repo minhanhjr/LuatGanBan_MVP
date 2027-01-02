@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from core.config import CACHE_SIMPLIFIED
 from core.kb import ThuTuc
@@ -142,6 +144,12 @@ _TTL_DUYET_DB = 60.0
 _CACHE_DUYET_DB: tuple[float, dict[str, str] | None] = (0.0, None)
 
 
+def xoa_cache_duyet_db() -> None:
+    """Xóa bộ nhớ đệm trạng thái phê duyệt PostgreSQL để cập nhật tức thì sau khi duyệt/gỡ bài."""
+    global _CACHE_DUYET_DB
+    _CACHE_DUYET_DB = (0.0, None)
+
+
 def _doc_ds_da_duyet_db() -> dict[str, str] | None:
     """Trả về dict {ma_thu_tuc / key: nguoi_duyet} từ PostgreSQL.
     Trả về None nếu không kết nối được DB (để giữ nguyên trạng thái offline trong cache).
@@ -161,10 +169,11 @@ def _doc_ds_da_duyet_db() -> dict[str, str] | None:
             if not isinstance(r, dict):
                 continue
             nguoi = str(r.get("nguoi_duyet") or r.get("nguoi_tao") or "cán bộ").strip() or "cán bộ"
-            ma = str(r.get("ma_thu_tuc") or "").strip()
-            if ma:
-                moi[ma] = nguoi
-                moi[ma.lower()] = nguoi
+            for truong in ("ma_thu_tuc", "key"):
+                ma = str(r.get(truong) or "").strip()
+                if ma:
+                    moi[ma] = nguoi
+                    moi[ma.lower()] = nguoi
         _CACHE_DUYET_DB = (now, moi)
         return moi
     except Exception:
@@ -172,12 +181,13 @@ def _doc_ds_da_duyet_db() -> dict[str, str] | None:
 
 
 def _gan_trang_thai_duyet(data: dict, ma_thu_tuc: str = "", key: str = "") -> dict:
-    """Đồng bộ cờ _da_duyet / _nguoi_duyet từ PostgreSQL (CT-01 / SEC-04)."""
-    if data.get("_da_duyet"):
-        return data
+    """Đồng bộ cờ _da_duyet / _nguoi_duyet từ PostgreSQL (CT-01 / SEC-04).
 
+    Khi kết nối được PostgreSQL, trạng thái trong CSDL là nguồn chân lý duy nhất:
+    nếu quản trị viên đã gỡ duyệt một thủ tục, cờ _da_duyet trong bản cache cũ sẽ bị thu hồi ngay.
+    """
     ds_map = _doc_ds_da_duyet_db()
-    if not ds_map:
+    if ds_map is None:
         return data
 
     for ung_vien in (ma_thu_tuc, key, data.get("_key", "")):
@@ -187,9 +197,13 @@ def _gan_trang_thai_duyet(data: dict, ma_thu_tuc: str = "", key: str = "") -> di
         nguoi = ds_map.get(k) or ds_map.get(k.lower())
         if nguoi:
             data["_da_duyet"] = True
-            data.setdefault("_nguoi_duyet", nguoi)
+            data["_nguoi_duyet"] = nguoi
             data["_nguon_duyet"] = "postgresql"
-            break
+            return data
+
+    data["_da_duyet"] = False
+    data.pop("_nguoi_duyet", None)
+    data["_nguon_duyet"] = "postgresql"
     return data
 
 
@@ -230,12 +244,26 @@ def don_gian_hoa(
     )
     data = goi_gemini_json(
         prompt, schema=SCHEMA, system=SYSTEM_PROMPT,
-        model=model, vai_tro="quality", temperature=0.15, cache_tag="simplify",
+        model=model, vai_tro="quality", temperature=0.15,
+        cache_dir=(CACHE_SIMPLIFIED if dung_cache else None),
+        cache_tag="simplify",
     )
     data["_key"] = tt.key
     data["_tu_cache"] = False
     cf_save = _cache_file(tt.key, CAU_HOI_MAC_DINH)
-    cf_save.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    cf_save.parent.mkdir(parents=True, exist_ok=True)
+    tep_tam: Path | None = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=cf_save.parent, delete=False) as tf:
+            tep_tam = Path(tf.name)
+            json.dump(data, tf, ensure_ascii=False, indent=2)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tep_tam, cf_save)
+        tep_tam = None
+    finally:
+        if tep_tam is not None:
+            tep_tam.unlink(missing_ok=True)
     return _gan_trang_thai_duyet(data, tt.ma_thu_tuc, tt.key)
 
 

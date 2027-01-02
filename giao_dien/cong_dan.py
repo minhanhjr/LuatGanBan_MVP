@@ -16,8 +16,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os as _os
 import time
 from datetime import datetime
+from html import escape as _escape_html
 from pathlib import Path
 
 import streamlit as st
@@ -34,9 +36,11 @@ from core import ngon_ngu as NN
 from core.router import dinh_tuyen
 from core.simplify import CAU_HOI_MAC_DINH, don_gian_hoa, thanh_van_ban_doc
 from core.stt import nghe
-from core.translate import (dich_sang_mong, dich_sang_tay, dich_sang_viet,
-                            dich_tay_sang_viet)
-from core.tts import NHAN_TANG, phat_tieng_mong, phat_tieng_tay, tts_tieng_viet
+from core.translate import (CAU_HINH_DICH_CHUNG, dich_ngon_ngu,
+                            dich_sang_mong, dich_sang_tay,
+                            dich_sang_viet_tu)
+from core.tts import (NHAN_TANG, phat_ngon_ngu, phat_tieng_mong,
+                      phat_tieng_tay, tts_tieng_viet)
 from giao_dien.van_ban_ui import (doc_dieu_khoan_ai_ngoai,
                                   hien_thi_dieu_khoan_ai_ngoai)
 
@@ -48,7 +52,6 @@ except ImportError:
 LINK_MESSENGER = "https://m.me/1231078760088554"
 
 # Tích hợp kết nối CSDL PostgreSQL an toàn để lọc bài đã duyệt (SEC-04 / CT-01)
-import os as _os
 try:
     from core.database import lay_danh_sach_thu_tuc_cho_nguoi_dan as _db_lay_ds_nguoi_dan
 
@@ -74,15 +77,14 @@ if not kb.load_kb():
 
 
 # ==========================================================================
-# GHI NHẬT KÝ PHẢN HỒI KHÔNG ĐỊNH DANH (IS-02 / TUÂN THỦ R6)
+# GHI NHẬT KÝ PHẢN HỒI & TRA CỨU KHÔNG ĐỊNH DANH (IS-02 / KT12 / TUÂN THỦ R6)
 # ==========================================================================
 def _ghi_phan_hoi_khong_dinh_danh(loai: str, kq: dict) -> None:
-    """Ghi yêu cầu hỗ trợ / đánh giá ra data/phan_hoi.jsonl.
+    """Ghi yêu cầu hỗ trợ / đánh giá vào vùng bền vững (data/cache/ben_vung/phan_hoi.jsonl).
     Tuyệt đối KHÔNG lưu giọng nói, KHÔNG lưu câu nói gốc hay thông tin định danh (R6).
     """
     try:
-        _DATA_DIR.mkdir(parents=True, exist_ok=True)
-        tep_log = _DATA_DIR / "phan_hoi.jsonl"
+        from core.kpi import ghi_nhat_ky_khong_dinh_danh, ghi_phan_hoi_khong_dinh_danh
         tt = kq.get("thu_tuc")
         tuyen = kq.get("tuyen") or {}
         now = datetime.now()
@@ -95,10 +97,8 @@ def _ghi_phan_hoi_khong_dinh_danh(loai: str, kq: dict) -> None:
             "ngon_ngu": kq.get("ma_ngon_ngu", "viet"),
             "tin_cay": round(float(tuyen.get("tin_cay_thu_tuc", 0)), 2),
         }
-        with tep_log.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(ban_ghi, ensure_ascii=False) + "\n")
+        ghi_phan_hoi_khong_dinh_danh(ban_ghi)
         try:
-            from core.kpi import ghi_nhat_ky_khong_dinh_danh
             ghi_nhat_ky_khong_dinh_danh(
                 hanh_dong="phan_hoi",
                 ma_thu_tuc=ban_ghi.get("ma_thu_tuc", ""),
@@ -108,6 +108,33 @@ def _ghi_phan_hoi_khong_dinh_danh(loai: str, kq: dict) -> None:
             )
         except Exception:
             pass
+    except Exception:
+        pass
+
+
+def _ghi_tra_cuu_khong_dinh_danh(
+    *,
+    ngon_ngu: str,
+    ket_qua: str,
+    thoi_gian_ms: int,
+    ma_thu_tuc: str = "",
+    ten_thu_tuc: str = "",
+) -> None:
+    """Ghi lượt tra cứu không định danh phục vụ KPI M1/M3 & Top thủ tục (KT12, R6).
+    Tuyệt đối KHÔNG ghi câu nói gốc (`cau_noi`), giọng nói hay thông tin cá nhân.
+    """
+    try:
+        if auth.nguoi_dang_nhap():
+            return
+        from core.kpi import ghi_nhat_ky_khong_dinh_danh
+        ghi_nhat_ky_khong_dinh_danh(
+            hanh_dong="tra_cuu",
+            ma_thu_tuc=ma_thu_tuc,
+            ten_thu_tuc=ten_thu_tuc,
+            ngon_ngu=ngon_ngu or "viet",
+            ket_qua=ket_qua,
+            thoi_gian_ms=thoi_gian_ms,
+        )
     except Exception:
         pass
 
@@ -155,6 +182,11 @@ def _dich_tay(text: str, phien_ban: int = PHIEN_BAN_DICH_TAY) -> str:
 
 
 @st.cache_data(ttl=24 * 3600, show_spinner=False)
+def _dich_ngon_ngu_cache(text: str, ma_ngon_ngu: str) -> str:
+    return dich_ngon_ngu(text, ma_ngon_ngu)
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner=False)
 def _tts_vi(text: str) -> str:
     try:
         p = tts_tieng_viet(text)
@@ -169,8 +201,20 @@ def _audio_b64(duong_dan: str) -> tuple[str, str]:
     if not p.exists():
         return "", ""
     ext = p.suffix.lower()
-    mime = "audio/mpeg" if ext == ".mp3" else ("audio/mp4" if ext in (".m4a", ".mp4") else "audio/wav")
+    mime = (
+        "audio/mpeg" if ext == ".mp3"
+        else ("audio/mp4" if ext in (".m4a", ".mp4")
+              else ("audio/ogg" if ext in (".ogg", ".opus") else "audio/wav"))
+    )
     return base64.b64encode(p.read_bytes()).decode(), mime
+
+
+def _render_html_nhung(markup: str, *, height: int, alt: str | None = None) -> None:
+    """Ưu tiên st.iframe (Streamlit >=1.57), tự lùi về components.html trên bản cũ."""
+    if hasattr(st, "iframe"):
+        st.iframe(markup, height=height, alt=alt)
+    else:
+        _html(markup, height=height)
 
 
 _SVG_LOA = ('<svg width="38" height="38" viewBox="0 0 24 24" fill="white">'
@@ -188,9 +232,18 @@ def nut_loa(duong_dan, *, nhan: str, tu_phat: bool = False) -> bool:
     if not b64:
         return False
 
+    nhan_an_toan = _escape_html(str(nhan))
     tu_phat_js = ("a.play().then(function(){}).catch(function(){"
                   "tt.textContent='Bấm vào loa để nghe';});") if tu_phat else ""
-    _html(f"""
+    markup = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body {{ margin: 0; padding: 0; overflow: hidden; background: transparent; }}
+</style>
+</head>
+<body>
 <div style="display:flex;align-items:center;gap:16px;
             font-family:'Times New Roman',Times,serif;padding:4px 0;">
   <button id="b" aria-label="Nghe" style="
@@ -199,7 +252,7 @@ def nut_loa(duong_dan, *, nhan: str, tu_phat: bool = False) -> bool:
       justify-content:center;box-shadow:0 4px 14px rgba(11,79,158,.35);
       transition:transform .15s;"></button>
   <div>
-    <div style="font-size:19px;font-weight:bold;color:#0B4F9E;">{nhan}</div>
+    <div style="font-size:19px;font-weight:bold;color:#0B4F9E;">{nhan_an_toan}</div>
     <div id="tt" style="font-size:14px;color:#666;margin-top:2px;">Bấm để nghe</div>
   </div>
   <audio id="a" src="data:{mime};base64,{b64}" preload="auto"></audio>
@@ -242,7 +295,9 @@ def nut_loa(duong_dan, *, nhan: str, tu_phat: bool = False) -> bool:
   {tu_phat_js}
 }})();
 </script>
-""", height=100)
+</body>
+</html>"""
+    _render_html_nhung(markup, height=100, alt=str(nhan))
     return True
 
 
@@ -255,18 +310,20 @@ def loa(text: str, *, nhan: str = "Nghe", tu_phat: bool = False) -> None:
 
 
 def _loa_he_thong(sys_key: str, text_vi: str, *, nhan: str = "Nghe lời nhắc", tu_phat: bool = False) -> None:
-    """Ưu tiên phát file thu âm câu hệ thống tiếng Mông thật (.m4a) khi chọn tiếng Mông."""
-    if ss.get("ma_ngon_ngu", "mong") == "mong":
+    """Ưu tiên phát file thu âm câu hệ thống bản địa thật (Mông .m4a / Dao .opus) khi có."""
+    ma_nn = ss.get("ma_ngon_ngu", "mong")
+    if ma_nn and ma_nn != NN.MA_TIENG_VIET:
         try:
             idx_path = _DATA_DIR / "audio_bank" / "index.json"
             if idx_path.exists():
                 idx = json.loads(idx_path.read_text(encoding="utf-8"))
-                rel = (idx.get("he_thong_mong") or {}).get(sys_key, "")
+                rel = (idx.get(f"he_thong_{ma_nn}") or {}).get(sys_key, "")
                 if rel:
                     p = _DATA_DIR / "audio_bank" / rel
                     if p.exists():
-                        nhan_mong = f"{nhan} (tiếng Mông)"
-                        nut_loa(str(p), nhan=nhan_mong, tu_phat=tu_phat)
+                        nn = NN.theo_ma(ma_nn)
+                        ten_nn = nn.ten.lower() if nn else ma_nn
+                        nut_loa(str(p), nhan=f"{nhan} ({ten_nn})", tu_phat=tu_phat)
                         return
         except Exception:
             pass
@@ -318,7 +375,7 @@ def _them_tieng_tay(box, kq: dict, tt=None, *, la_tieng_chon: bool) -> None:
             pass
 
         t = time.perf_counter()
-        audio, tang = phat_tieng_tay(kq["tay"])
+        audio, tang = phat_tieng_tay(kq["tay"], key=tt.key if tt else None)
         kq["thoi_gian"]["tts_tay"] = time.perf_counter() - t
         kq["audio_tay"] = str(audio) if audio else ""
         kq["tang_tts_tay"] = tang
@@ -328,9 +385,44 @@ def _them_tieng_tay(box, kq: dict, tt=None, *, la_tieng_chon: bool) -> None:
         kq["_loi_tay"] = str(e)
 
 
+def _them_tieng_dao(box, kq: dict, tt, *, la_tieng_chon: bool) -> None:
+    box.write("Đang tìm bản thu âm tiếng Dao…")
+    t = time.perf_counter()
+    audio, tang = phat_ngon_ngu("", ma_ngon_ngu="dao", key=tt.key)
+    kq["thoi_gian"]["tts_dao"] = time.perf_counter() - t
+    kq["audio_dao"] = str(audio) if audio else ""
+    kq["tang_tts_dao"] = tang
+    if not audio and la_tieng_chon:
+        kq["canh_bao"] = "Thủ tục này chưa có bản thu âm tiếng Dao, bà con nghe tạm tiếng Việt nhé."
+
+
+def _them_tieng_chung(box, kq: dict, tt, *, ma_ngon_ngu: str, la_tieng_chon: bool) -> None:
+    nn = NN.theo_ma(ma_ngon_ngu)
+    ten = nn.ten if nn else ma_ngon_ngu
+    box.write(f"Đang dịch sang {ten.lower()}…")
+    t = time.perf_counter()
+    try:
+        ban_dich = _dich_ngon_ngu_cache(kq["kich_ban"], ma_ngon_ngu)
+        kq["thoi_gian"][f"dich_{ma_ngon_ngu}"] = time.perf_counter() - t
+        kq.setdefault("ban_dich", {})[ma_ngon_ngu] = ban_dich
+
+        t = time.perf_counter()
+        audio, tang = phat_ngon_ngu(ban_dich, ma_ngon_ngu=ma_ngon_ngu, key=tt.key)
+        kq["thoi_gian"][f"tts_{ma_ngon_ngu}"] = time.perf_counter() - t
+        kq[f"audio_{ma_ngon_ngu}"] = str(audio) if audio else ""
+        kq[f"tang_tts_{ma_ngon_ngu}"] = tang
+        if not audio and la_tieng_chon:
+            kq["canh_bao"] = f"Phần giọng nói {ten.lower()} cho thủ tục này chưa sẵn sàng, bà con xem chữ hoặc nghe tiếng Việt nhé."
+    except Exception as e:
+        if la_tieng_chon:
+            kq["canh_bao"] = f"Phần {ten.lower()} chưa sẵn sàng, bà con nghe tạm tiếng Việt nhé."
+        kq[f"_loi_{ma_ngon_ngu}"] = str(e)
+
+
 _XU_LY_TIENG = {
     "mong": _them_tieng_mong,
     "tay": _them_tieng_tay,
+    "dao": _them_tieng_dao,
 }
 
 
@@ -349,6 +441,11 @@ def chay_pipeline(cau_noi: str, *, phat_giong_mong: bool = True,
             tuyen = _dinh_tuyen(cau_noi)
         except Exception as e:
             kq["loi"] = _thong_diep_loi(e)
+            _ghi_tra_cuu_khong_dinh_danh(
+                ngon_ngu=ngon_ngu_chon,
+                ket_qua="loi",
+                thoi_gian_ms=int((time.perf_counter() - t0) * 1000),
+            )
             box.update(label="Chưa xong", state="error", expanded=False)
             return kq
         kq["thoi_gian"]["dinh_tuyen"] = time.perf_counter() - t
@@ -357,6 +454,12 @@ def chay_pipeline(cau_noi: str, *, phat_giong_mong: bool = True,
         kq["thu_tuc"] = tt
 
         if tuyen["can_can_bo"] or tt is None:
+            _ghi_tra_cuu_khong_dinh_danh(
+                ten_thu_tuc=tuyen.get("ten_nhom", "VẤN ĐỀ KHÁC"),
+                ngon_ngu=ngon_ngu_chon,
+                ket_qua="can_can_bo",
+                thoi_gian_ms=int((time.perf_counter() - t0) * 1000),
+            )
             box.update(label="Cần cán bộ hỗ trợ", state="complete", expanded=False)
             return kq
         box.write(f"Đúng việc: {tt.ten}")
@@ -367,6 +470,13 @@ def chay_pipeline(cau_noi: str, *, phat_giong_mong: bool = True,
             kq["don_gian"] = _don_gian_hoa(tt.key, CAU_HOI_MAC_DINH)
         except Exception as e:
             kq["loi"] = _thong_diep_loi(e)
+            _ghi_tra_cuu_khong_dinh_danh(
+                ma_thu_tuc=tt.ma_thu_tuc,
+                ten_thu_tuc=tt.ten,
+                ngon_ngu=ngon_ngu_chon,
+                ket_qua="loi",
+                thoi_gian_ms=int((time.perf_counter() - t0) * 1000),
+            )
             box.update(label="Chưa xong", state="error", expanded=False)
             return kq
         kq["thoi_gian"]["don_gian_hoa"] = time.perf_counter() - t
@@ -377,11 +487,23 @@ def chay_pipeline(cau_noi: str, *, phat_giong_mong: bool = True,
 
         if phat_giong_mong:
             for ma in cac_tieng:
+                if ma == NN.MA_TIENG_VIET:
+                    continue
                 xu_ly = _XU_LY_TIENG.get(ma)
                 if xu_ly:
                     xu_ly(box, kq, tt, la_tieng_chon=(ma == ngon_ngu_chon))
+                elif ma in CAU_HINH_DICH_CHUNG:
+                    _them_tieng_chung(box, kq, tt, ma_ngon_ngu=ma,
+                                      la_tieng_chon=(ma == ngon_ngu_chon))
 
         kq["thoi_gian"]["tong"] = time.perf_counter() - t0
+        _ghi_tra_cuu_khong_dinh_danh(
+            ma_thu_tuc=tt.ma_thu_tuc,
+            ten_thu_tuc=tt.ten,
+            ngon_ngu=ngon_ngu_chon,
+            ket_qua="ok" if kq["don_gian"].get("_da_duyet") else "cho_duyet",
+            thoi_gian_ms=int(kq["thoi_gian"]["tong"] * 1000),
+        )
         box.update(label="Đã có hướng dẫn cho bà con", state="complete", expanded=False)
     return kq
 
@@ -459,14 +581,12 @@ if audio_in is not None:
             _loa_he_thong("sys_unclear_stt", "Máy chưa nghe rõ, bà con bấm nói lại nhé.",
                           nhan="Nghe lại lời nhắc", tu_phat=True)
         else:
-            if ma_ngon_ngu in ("mong", "tay"):
+            if ma_ngon_ngu != NN.MA_TIENG_VIET:
                 dong_vi = [l for l in van_ban.splitlines() if l.startswith("VI:")]
                 if dong_vi:
                     van_ban = dong_vi[0][3:].strip()
-                elif ma_ngon_ngu == "tay":
-                    van_ban = dich_tay_sang_viet(van_ban)
                 else:
-                    van_ban = dich_sang_viet(van_ban)
+                    van_ban = dich_sang_viet_tu(van_ban, ma_ngon_ngu)
             st.success(f"Bà con nói: *{van_ban}*")
             xu_ly_cau_noi(van_ban)
     elif 0 < len(raw) <= 50:
@@ -692,7 +812,11 @@ def hien_ket_qua(kq: dict) -> None:
         if ma == "mong" and kq.get("tang_tts") == "vi_phonetic":
             return "Giọng máy đọc tiếng dân tộc thiểu số."
         if ma == "tay":
-            return "Giọng máy đọc tiếng dân tộc thiểu số."
+            tang_tay = kq.get("tang_tts_tay", "")
+            return NHAN_TANG.get(tang_tay, "Giọng máy đọc tiếng dân tộc thiểu số.") if tang_tay else "Giọng máy đọc tiếng dân tộc thiểu số."
+        if ma != NN.MA_TIENG_VIET:
+            tang = kq.get(f"tang_tts_{ma}", "")
+            return NHAN_TANG.get(tang, "") if tang else ""
         return ""
 
     cac_loa = []
@@ -716,7 +840,7 @@ def hien_ket_qua(kq: dict) -> None:
         if ghi_chu:
             st.caption(ghi_chu)
 
-    if ma_chon == "mong":
+    if ma_chon in ("mong", "dao"):
         _loa_he_thong(
             "sys_replay",
             "Bà con bấm nút loa để nghe lại.",
@@ -738,6 +862,16 @@ def hien_ket_qua(kq: dict) -> None:
             st.text(f"RPA        : {kq['mong']['rpa']}")
             st.text(f"Phiên âm VN: {kq['mong']['vn']}")
 
+    for ma, noi_dung_dich in (kq.get("ban_dich") or {}).items():
+        if not noi_dung_dich:
+            continue
+        nn = NN.theo_ma(ma)
+        ten_hien = nn.ten if nn else ma
+        chu_thich = (CAU_HINH_DICH_CHUNG.get(ma) or {}).get("chu_thich", "bản dịch máy")
+        with st.expander(f"📖 Xem chữ {ten_hien.lower()}"):
+            st.caption(chu_thich)
+            st.markdown(f"### {noi_dung_dich}")
+
     la_can_bo = bool(auth.nguoi_dang_nhap())
 
     with st.expander("⚖️ Căn cứ pháp lý & đối chiếu tài liệu gốc"):
@@ -746,9 +880,12 @@ def hien_ket_qua(kq: dict) -> None:
             cot1, cot2 = st.columns(2)
             cot1.metric("Độ tin cậy bản tóm tắt", f"{dg.get('do_tin_cay', 0):.0%}")
             cot2.metric("Độ tin cậy phân loại", f"{tuyen.get('tin_cay_thu_tuc', 0):.0%}")
-            st.caption(f"Giọng Mông đã dùng: {NHAN_TANG.get(kq.get('tang_tts',''), '—')}")
+            if kq.get("tang_tts"):
+                st.caption(f"Giọng Mông đã dùng: {NHAN_TANG.get(kq.get('tang_tts',''), '—')}")
             if kq.get("_loi_mong"):
                 st.caption(f"Lỗi tiếng Mông: {kq['_loi_mong'][:200]}")
+            if kq.get("tang_tts_dao"):
+                st.caption(f"Giọng Dao đã dùng: {NHAN_TANG.get(kq['tang_tts_dao'], '—')}")
             if kq.get("tang_tts_tay"):
                 st.caption(f"Giọng Tày đã dùng: {NHAN_TANG.get(kq['tang_tts_tay'], '—')}"
                            + (f" · dịch bằng {kq['model_dich_tay']}"
@@ -785,7 +922,7 @@ def hien_ket_qua(kq: dict) -> None:
             st.caption("Thời gian xử lý: "
                        + "  ·  ".join(f"{k} {v:.1f}s" for k, v in tg.items()))
 
-    if ma_chon == "mong":
+    if ma_chon in ("mong", "dao"):
         st.caption("ℹ️ Thông tin mang tính hướng dẫn tham khảo. Khi nộp hồ sơ, bà con kiểm tra lại với cán bộ xã.")
         _loa_he_thong(
             "sys_disclaimer",
@@ -826,20 +963,20 @@ with st.expander("⌨️ Không nói được? Gõ chữ hoặc chọn từ danh
 
     with t_chon:
         st.caption("Chọn trực tiếp — trả lời ngay, dùng khi phòng ồn hoặc mạng yếu.")
-        
+
         if lay_danh_sach_thu_tuc_cho_nguoi_dan:
             tu_khoa_db = st.text_input("🔍 Gõ từ khóa để lọc danh sách (nếu cần):", "", key="tim_db_cong_dan")
             ds_db = lay_danh_sach_thu_tuc_cho_nguoi_dan(tu_khoa_db.strip())
             if ds_db:
                 st.success(f"Tìm thấy **{len(ds_db)}** thủ tục đã phê duyệt:")
                 dict_db = {f"📌 {item['ten_thu_tuc']} (Mã: {item['ma_thu_tuc']})": item['ten_thu_tuc'] for item in ds_db}
-                
+
                 thu_tuc_duoc_chon = st.selectbox(
                     "👇 Bấm vào ô này để chọn thủ tục cần làm:",
                     options=list(dict_db.keys()),
                     key="sb_db_cong_dan"
                 )
-                
+
                 if st.button("🚀 Xem hướng dẫn thủ tục đã chọn", type="primary", use_container_width=True):
                     ten_goc = dict_db[thu_tuc_duoc_chon]
                     xu_ly_cau_noi(ten_goc)

@@ -2,13 +2,111 @@
 """Trình bày nội dung giới thiệu và điều khoản trên mọi cỡ màn hình."""
 from __future__ import annotations
 
-from html import escape
+from html import escape, unescape
 import json
+import re
 
 import streamlit as st
 
 from core import auth
 from core.config import DATA
+
+_THE_NGUY_HIEM_CO_NOI_DUNG = (
+    "script", "style", "iframe", "object", "embed", "applet",
+    "svg", "math", "noscript", "template", "form", "textarea", "select",
+)
+_THE_NGUY_HIEM_DON = _THE_NGUY_HIEM_CO_NOI_DUNG + (
+    "input", "button", "meta", "link", "base", "frame", "frameset",
+)
+_RE_THE_CO_NOI_DUNG = re.compile(
+    r"<\s*(?:" + "|".join(_THE_NGUY_HIEM_CO_NOI_DUNG) + r")\b[^>]*>.*?<\s*/\s*(?:"
+    + "|".join(_THE_NGUY_HIEM_CO_NOI_DUNG) + r")\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_RE_THE_DON = re.compile(
+    r"<\s*/?\s*(?:" + "|".join(_THE_NGUY_HIEM_DON) + r")\b[^>]*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_RE_BINH_LUAN_HTML = re.compile(r"<!--.*?-->", re.DOTALL)
+_RE_THE_HTML = re.compile(r"<([a-zA-Z][a-zA-Z0-9:-]*)(\s+[^>]*?)?(\s*/?)>", re.DOTALL)
+_RE_THUOC_TINH = re.compile(
+    r"""([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?""",
+    re.DOTALL,
+)
+_THUOC_TINH_URL = {"href", "src", "action", "poster", "background", "cite", "data"}
+_THUOC_TINH_CAM = {"srcdoc", "formaction", "xlink:href"}
+_RE_DATA_ANH_AN_TOAN = re.compile(
+    r"^data:image/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$",
+    re.IGNORECASE,
+)
+_RE_CSS_NGUY_HIEM = re.compile(
+    r"(?:expression\s*\(|javascript\s*:|vbscript\s*:|url\s*\(|@import|behavior\s*:|-moz-binding)",
+    re.IGNORECASE,
+)
+
+
+def _url_an_toan(ten_attr: str, gia_tri: str) -> bool:
+    sach = re.sub(r"[\x00-\x20]+", "", unescape(gia_tri or ""))
+    if not sach:
+        return False
+    thap = sach.lower()
+    if thap.startswith(("https://", "http://", "mailto:", "tel:", "#")):
+        return True
+    if sach.startswith("/") and not sach.startswith("//"):
+        return True
+    if ten_attr == "src" and _RE_DATA_ANH_AN_TOAN.match(sach):
+        return True
+    return False
+
+
+def _loc_thuoc_tinh_the(match: re.Match) -> str:
+    ten_the = match.group(1)
+    phan_attr = match.group(2) or ""
+    tu_dong = match.group(3) or ""
+    if not phan_attr.strip():
+        return f"<{ten_the}{tu_dong}>"
+
+    giu_lai: list[str] = []
+    for am in _RE_THUOC_TINH.finditer(phan_attr):
+        k = am.group(1)
+        k_low = k.lower()
+        if k_low.startswith("on") or k_low in _THUOC_TINH_CAM:
+            continue
+        val = am.group(2)
+        if val is None:
+            val = am.group(3)
+        if val is None:
+            val = am.group(4)
+
+        if k_low in _THUOC_TINH_URL:
+            if val is None or not _url_an_toan(k_low, val):
+                continue
+        elif k_low == "style":
+            if val is None or _RE_CSS_NGUY_HIEM.search(unescape(val)):
+                continue
+
+        if val is None:
+            giu_lai.append(k)
+        else:
+            giu_lai.append(f'{k}="{escape(unescape(val), quote=True)}"')
+
+    attr_str = (" " + " ".join(giu_lai)) if giu_lai else ""
+    return f"<{ten_the}{attr_str}{tu_dong}>"
+
+
+def loc_html_an_toan(noi_dung: str) -> str:
+    """Loại bỏ thẻ/thuộc tính thực thi mã (XSS) nhưng giữ nguyên định dạng văn bản & Markdown."""
+    if not noi_dung:
+        return ""
+    s = str(noi_dung)
+    for _ in range(5):
+        truoc = s
+        s = _RE_BINH_LUAN_HTML.sub("", s)
+        s = _RE_THE_CO_NOI_DUNG.sub("", s)
+        s = _RE_THE_DON.sub("", s)
+        if s == truoc:
+            break
+    return _RE_THE_HTML.sub(_loc_thuoc_tinh_the, s)
 
 
 # Lưu trên volume Docker hiện có, ngoài các thư mục có nút xóa cache.
@@ -71,7 +169,7 @@ def _hien_word(noi_dung: str) -> None:
       .lgb-word ul, .lgb-word ol {padding-left:1.5em;}
       </style>
       """)
-    st.html(noi_dung)
+    st.html(loc_html_an_toan(noi_dung))
 
 
 def hien_thi_dieu_khoan_ai_ngoai(noi_dung: str, dinh_dang=None, *, key="is20_cong_dan") -> None:
@@ -148,5 +246,5 @@ def hien_thi_van_ban(noi_dung: str, *, key: str) -> None:
         css = css.replace(".st-key-"+key.removesuffix("-preview"), ".st-key-"+key)
     st.html(css)
     with st.container(key=key):
-        st.markdown(noi_dung, unsafe_allow_html=True)
+        st.markdown(loc_html_an_toan(noi_dung), unsafe_allow_html=True)
 

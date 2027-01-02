@@ -9,7 +9,7 @@
 # Không cần GPU. Không cần cơ sở dữ liệu. Toàn bộ dữ liệu là tệp phẳng nằm
 # sẵn trong ảnh; chỉ thư mục data/cache cần ghi được nên gắn volume riêng.
 
-FROM python:3.11-slim-bullseye
+FROM python:3.11-slim-bookworm
 
 ENV TZ=Asia/Ho_Chi_Minh \
     PYTHONUNBUFFERED=1 \
@@ -28,10 +28,10 @@ RUN python tools/cap_nhat_xem_truoc.py
 
 COPY . .
 
-# Chạy bằng người dùng thường, nhưng data/cache phải ghi được
+# Chạy bằng người dùng thường, nhưng data/cache và file_dichvucong phải ghi được
 RUN useradd -m -u 1000 lgb \
- && mkdir -p /app/data/cache/simplified /app/data/cache/audio /app/data/audio_bank \
- && chown -R lgb:lgb /app/data
+ && mkdir -p /app/data/cache/simplified /app/data/cache/audio /app/data/cache/ben_vung /app/data/audio_bank /app/file_dichvucong \
+ && chown -R lgb:lgb /app/data /app/file_dichvucong
 USER lgb
 
 EXPOSE 8501

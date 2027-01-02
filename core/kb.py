@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 
 from core.config import DATA, MANIFEST, ROOT
@@ -42,13 +41,17 @@ class ThuTuc:
         return ROOT / self.pdf
 
     def text(self) -> str:
+        if not self.raw_txt:
+            return ""
         p = ROOT / self.raw_txt
-        return p.read_text(encoding="utf-8") if p.exists() else ""
+        return p.read_text(encoding="utf-8") if p.is_file() else ""
 
     def section(self, *names: str) -> str:
         """Lấy 1 hoặc nhiều mục lớn trong PDF (đã cắt sẵn ở bước extract)."""
+        if not self.pdf:
+            return self.text()
         p = self.pdf_path.parent / "sections.json"
-        if not p.exists():
+        if not p.is_file():
             return self.text()
         data = json.loads(p.read_text(encoding="utf-8"))
         if not names:
@@ -90,9 +93,19 @@ def xoa_ghi_de(key: str | None = None) -> None:
     reload_kb()
 
 
-@lru_cache(maxsize=1)
+_KB_CACHE: list[ThuTuc] | None = None
+
+
 def load_kb() -> list[ThuTuc]:
-    """Tải toàn bộ kho tri thức trực tiếp từ PostgreSQL (Đồng bộ vĩnh viễn)."""
+    """Tải toàn bộ kho tri thức trực tiếp từ PostgreSQL (Đồng bộ vĩnh viễn).
+
+    Chỉ lưu cache khi tải được danh sách khác rỗng để sự cố DB tạm thời
+    không khóa cứng trạng thái trống trên tiến trình đang chạy.
+    """
+    global _KB_CACHE
+    if _KB_CACHE:
+        return _KB_CACHE
+
     conn = None
     try:
         conn = get_db_connection()
@@ -136,7 +149,10 @@ def load_kb() -> list[ThuTuc]:
                 sections=r.get("sections", []),
                 so_ky_tu=r.get("so_ky_tu", 0),
             )
-        return list(merged.values())
+        kq_fallback = list(merged.values())
+        if kq_fallback:
+            _KB_CACHE = kq_fallback
+        return kq_fallback
 
     danh_sach: list[ThuTuc] = []
     for r in rows:
@@ -180,11 +196,17 @@ def load_kb() -> list[ThuTuc]:
             trang_thai=trang_thai
         )
         danh_sach.append(t)
+    if danh_sach:
+        _KB_CACHE = danh_sach
     return danh_sach
 
 
 def reload_kb() -> None:
-    load_kb.cache_clear()
+    global _KB_CACHE
+    _KB_CACHE = None
+
+
+load_kb.cache_clear = reload_kb  # tương thích ngược nếu mã ngoài gọi cache_clear()
 
 
 def theo_nhom(nhom: str, gom_ca_an: bool = False) -> list[ThuTuc]:
@@ -209,7 +231,7 @@ def thong_ke() -> dict:
     return {
         "so_thu_tuc": len(kho),
         "so_nhom": len({n for t in kho for n in t.nhom}),
-        "thieu_pdf": [t.key for t in kho if not t.pdf_path.exists()],
+        "thieu_pdf": [t.key for t in kho if not (t.pdf and t.pdf_path.is_file())],
         "tong_ky_tu": sum(t.so_ky_tu for t in kho),
         "so_an": sum(1 for t in kho if t.an),
         "so_sua_tay": len(doc_ghi_de()),

@@ -7,6 +7,7 @@ Mỗi tab tương ứng một quyền trong core/auth.QUYEN. Cán bộ chỉ th�
 from __future__ import annotations
 
 import base64
+import csv
 import io
 import json
 import os
@@ -22,12 +23,12 @@ import pandas as pd
 import streamlit as st
 from psycopg2.extras import RealDictCursor
 
-from core import auth, kb
+from core import auth, kb, ngon_ngu as NN
 from core.config import (AUDIO_BANK, CACHE_AUDIO, CACHE_SIMPLIFIED,
                          DANH_MUC_THU_TUC, ROOT)
 from core.llm import (LoiQuota, danh_sach_model, ly_do_chan, model_dang_dung,
                         so_den, xoa_so_den)
-from core.simplify import CAU_HOI_MAC_DINH, _cache_file, don_gian_hoa
+from core.simplify import CAU_HOI_MAC_DINH, _cache_file, don_gian_hoa, xoa_cache_duyet_db
 from core.translate import GLOSSARY_FILE
 from giao_dien.van_ban_ui import (
     TEP_DIEU_KHOAN_AI_NGOAI,
@@ -338,6 +339,7 @@ if "kho_thu_tuc" in tabs:
                             st.error(f"Lỗi: {e}")
             if n > 0:
                 kb.reload_kb()
+                xoa_cache_duyet_db()
                 st.cache_data.clear()
                 st.success(f"Đã đổi tên {n} thủ tục (giữ nguyên nội dung gốc) và chuyển sang CHỜ DUYỆT.")
                 st.rerun()
@@ -403,6 +405,7 @@ if "cap_nhat_du_lieu" in tabs:
                         if res.stdout.strip():
                             st.code(res.stdout)
                         kb.reload_kb()
+                        xoa_cache_duyet_db()
                         st.cache_data.clear()
                     else:
                         st.error("Có lỗi xảy ra trong quá trình bóc tách:")
@@ -416,35 +419,51 @@ if "cau_tra_loi" in tabs:
     with tabs["cau_tra_loi"]:
         st.subheader("Admin: Phê duyệt Thủ tục (PostgreSQL)")
         st.caption("Chỉ những thủ tục có trạng thái **'Đã duyệt'** mới hiển thị bên phía Người dân.")
+        la_admin_duyet = auth.la_admin()
+        if not la_admin_duyet:
+            st.info("Bạn đang xem ở chế độ chỉ đọc. Chỉ **Quản trị viên (Admin)** mới có quyền ký duyệt, từ chối hoặc gỡ thủ tục khỏi cổng người dân.")
 
         if admin_lay_danh_sach_theo_trang_thai:
-            ds_cho_duyet = admin_lay_danh_sach_theo_trang_thai('cho_duyet')
-            ds_da_duyet = admin_lay_danh_sach_theo_trang_thai('da_duyet')
-            
+            try:
+                ds_cho_duyet = admin_lay_danh_sach_theo_trang_thai('cho_duyet')
+                ds_da_duyet = admin_lay_danh_sach_theo_trang_thai('da_duyet')
+            except Exception as e:
+                st.error(f"Lỗi đọc danh sách kiểm duyệt từ CSDL: {e}")
+                ds_cho_duyet, ds_da_duyet = [], []
+
             c = st.columns(2)
             c[0].metric("Bài đang chờ duyệt", len(ds_cho_duyet))
             c[1].metric("Bài đã duyệt (Live)", len(ds_da_duyet))
-            
+
             if ds_cho_duyet:
                 st.markdown("### Danh sách bài chờ duyệt")
                 for r in ds_cho_duyet:
                     with st.expander(f"🟡 {r['ma_thu_tuc']} - {r['ten_thu_tuc']}"):
                         st.caption(f"Cập nhật lần cuối bởi: {r.get('nguoi_tao', 'N/A')}")
                         st.text_area("Nội dung", r.get("noi_dung_tieng_viet", ""), height=100, disabled=True, key=f"txt_{r['ma_thu_tuc']}")
-                        
-                        col1, col2 = st.columns(2)
-                        if col1.button("✅ Phê duyệt (Hiển thị ngay)", key=f"duyet_{r['ma_thu_tuc']}", type="primary"):
-                            admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "da_duyet", u.get("ten_dang_nhap", "admin"))
-                            kb.reload_kb()
-                            st.cache_data.clear()
-                            st.success("Đã phê duyệt và cập nhật ngay lên trang người dân.")
-                            st.rerun()
-                        if col2.button("❌ Từ chối", key=f"tu_choi_{r['ma_thu_tuc']}"):
-                            admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "tu_choi", u.get("ten_dang_nhap", "admin"))
-                            kb.reload_kb()
-                            st.cache_data.clear()
-                            st.warning("Đã từ chối.")
-                            st.rerun()
+
+                        if la_admin_duyet:
+                            col1, col2 = st.columns(2)
+                            if col1.button("✅ Phê duyệt (Hiển thị ngay)", key=f"duyet_{r['ma_thu_tuc']}", type="primary"):
+                                try:
+                                    admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "da_duyet", u.get("ten_dang_nhap", "admin"))
+                                    kb.reload_kb()
+                                    xoa_cache_duyet_db()
+                                    st.cache_data.clear()
+                                    st.success("Đã phê duyệt và cập nhật ngay lên trang người dân.")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Lỗi khi phê duyệt: {e}")
+                            if col2.button("❌ Từ chối", key=f"tu_choi_{r['ma_thu_tuc']}"):
+                                try:
+                                    admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "tu_choi", u.get("ten_dang_nhap", "admin"))
+                                    kb.reload_kb()
+                                    xoa_cache_duyet_db()
+                                    st.cache_data.clear()
+                                    st.warning("Đã từ chối.")
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Lỗi khi từ chối: {e}")
             else:
                 st.info("Hiện không có bài viết nào cần duyệt.")
 
@@ -460,11 +479,18 @@ if "cau_tra_loi" in tabs:
                 ]
                 for r in ds_hien_duyet:
                     with st.expander(f"✅ {r['ma_thu_tuc']} - {r['ten_thu_tuc']}"):
-                        if st.button("Hủy phê duyệt (Gỡ khỏi Web)", key=f"huy_{r['ma_thu_tuc']}"):
-                            admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "tu_choi", u.get("ten_dang_nhap", "admin"))
-                            kb.reload_kb()
-                            st.cache_data.clear()
-                            st.rerun()
+                        if la_admin_duyet:
+                            if st.button("Hủy phê duyệt (Gỡ khỏi Web)", key=f"huy_{r['ma_thu_tuc']}"):
+                                try:
+                                    admin_duyet_hoac_tu_choi(r['ma_thu_tuc'], "tu_choi", u.get("ten_dang_nhap", "admin"))
+                                    kb.reload_kb()
+                                    xoa_cache_duyet_db()
+                                    st.cache_data.clear()
+                                    st.rerun()
+                                except Exception as e:
+                                    st.error(f"Lỗi khi hủy phê duyệt: {e}")
+                        else:
+                            st.caption("Chỉ Quản trị viên (Admin) mới có quyền gỡ thủ tục khỏi cổng người dân.")
         else:
             st.error("Chưa kết nối được Database.")
 
@@ -473,16 +499,39 @@ if "cau_tra_loi" in tabs:
 if "tu_vung_giong" in tabs:
     with tabs["tu_vung_giong"]:
         st.subheader("Quản lý từ vựng và cấu hình giọng đọc")
-        st.markdown("Kiểm tra từ điển dịch thuật và trạng thái các mô hình âm thanh.")
+        st.markdown("Kiểm tra từ điển dịch thuật, kho thu âm bản địa và trạng thái mô hình.")
         if GLOSSARY_FILE.exists():
-            st.text(f"Đường dẫn từ điển: {GLOSSARY_FILE}")
+            st.caption(f"Đường dẫn từ điển: `{GLOSSARY_FILE.name}`")
             try:
-                glossary_data = json.loads(GLOSSARY_FILE.read_text(encoding="utf-8"))
-                st.write(f"Số lượng thuật ngữ dịch: **{len(glossary_data)}**")
-            except Exception:
-                st.info("Định dạng từ điển trống hoặc lỗi.")
+                if GLOSSARY_FILE.suffix.lower() == ".csv":
+                    with GLOSSARY_FILE.open(encoding="utf-8-sig", newline="") as f:
+                        glossary_rows = [r for r in csv.DictReader(f) if any((v or "").strip() for v in r.values())]
+                else:
+                    raw_g = json.loads(GLOSSARY_FILE.read_text(encoding="utf-8"))
+                    glossary_rows = raw_g if isinstance(raw_g, list) else [{"khóa": k, "giá trị": v} for k, v in raw_g.items()]
+                st.write(f"Số lượng thuật ngữ dịch đã nạp: **{len(glossary_rows)}**")
+                if glossary_rows:
+                    st.dataframe(pd.DataFrame(glossary_rows), use_container_width=True, hide_index=True)
+            except Exception as exc:
+                st.warning(f"Không đọc được từ điển: {exc}")
         else:
             st.info("Chưa có tệp từ điển tùy chỉnh.")
+
+        st.markdown("### Kho giọng đọc bản địa (`audio_bank`)")
+        idx_path = AUDIO_BANK / "index.json"
+        if idx_path.exists():
+            try:
+                idx_audio = json.loads(idx_path.read_text(encoding="utf-8"))
+                bang_audio = []
+                for ma_nn, ten_nn in [("mong", "Tiếng Mông"), ("dao", "Tiếng Dao"), ("tay", "Tiếng Tày")]:
+                    sys_map = idx_audio.get(f"he_thong_{ma_nn}") or {}
+                    tt_map = idx_audio.get("theo_thu_tuc" if ma_nn == "mong" else f"theo_thu_tuc_{ma_nn}") or {}
+                    so_sys = sum(1 for rel in sys_map.values() if rel and (AUDIO_BANK / rel).exists())
+                    so_tt = sum(1 for rel in tt_map.values() if rel and (AUDIO_BANK / rel).exists())
+                    bang_audio.append({"Ngôn ngữ": ten_nn, "Câu hệ thống": so_sys, "Thủ tục có thu âm": so_tt})
+                st.dataframe(pd.DataFrame(bang_audio), use_container_width=True, hide_index=True)
+            except Exception as exc:
+                st.warning(f"Không đọc được chỉ mục audio_bank: {exc}")
 
         st.markdown("### Trạng thái Mô hình LLM & Giọng đọc")
         try:
@@ -496,8 +545,8 @@ if "tu_vung_giong" in tabs:
 if "bo_nho_tam" in tabs:
     with tabs["bo_nho_tam"]:
         st.subheader("Dọn dẹp bộ nhớ tạm & Cache")
-        st.caption("Xóa các tệp cache phân tích, cache âm thanh tạm thời để giải phóng dung lượng VPS.")
-        
+        st.caption("Xóa các tệp cache tạm thời để giải phóng dung lượng VPS (tuyệt đối không chạm vào dữ liệu bền vững hay cấu hình điều khoản).")
+
         c1, c2 = st.columns(2)
         with c1:
             if st.button("🧹 Xóa cache âm thanh (CACHE_AUDIO)"):
@@ -508,11 +557,27 @@ if "bo_nho_tam" in tabs:
                 else:
                     st.info("Thư mục cache âm thanh trống.")
         with c2:
-            if st.button("🧹 Xóa cache rút gọn (CACHE_SIMPLIFIED)"):
+            xoa_ca_tt = st.checkbox(
+                "Xóa cả bản tóm tắt thủ tục đã làm nóng (tt_*.json)",
+                value=False,
+                key="chk_xoa_tt_cache",
+            )
+            xac_nhan_cache = st.checkbox(
+                "Xác nhận xóa bộ nhớ tạm rút gọn",
+                value=False,
+                key="chk_xn_xoa_cache",
+            )
+            if st.button("🧹 Xóa cache rút gọn (CACHE_SIMPLIFIED)", disabled=not xac_nhan_cache):
                 if CACHE_SIMPLIFIED.exists():
-                    shutil.rmtree(CACHE_SIMPLIFIED)
-                    CACHE_SIMPLIFIED.mkdir(parents=True, exist_ok=True)
-                    st.success("Đã xóa cache rút gọn thành công!")
+                    da_xoa = 0
+                    for p in CACHE_SIMPLIFIED.iterdir():
+                        if not p.is_file():
+                            continue
+                        if not xoa_ca_tt and p.name.startswith("tt_"):
+                            continue
+                        p.unlink(missing_ok=True)
+                        da_xoa += 1
+                    st.success(f"Đã xóa {da_xoa} tệp cache rút gọn" + (" (bao gồm tt_*.json)." if xoa_ca_tt else " (giữ nguyên các bản tt_*.json đã làm nóng)."))
                 else:
                     st.info("Thư mục cache rút gọn trống.")
 
@@ -520,6 +585,8 @@ if "bo_nho_tam" in tabs:
 # =========================================================== 6 · PHẢN HỒI & NHẬT KÝ (IS-02)
 if "phan_hoi" in tabs:
     with tabs["phan_hoi"]:
+        from core.kpi import doc_phan_hoi
+
         st.subheader("💬 Nhật ký phản hồi & Đánh giá câu trả lời (IS-02)")
         st.caption(
             "Tuân thủ R6: Hệ thống chỉ ghi nhận số liệu không định danh (thời gian, thủ tục, ngôn ngữ, "
@@ -527,17 +594,7 @@ if "phan_hoi" in tabs:
             "tuyệt đối không lưu giọng nói hay thông tin cá nhân."
         )
 
-        tep_log = _DATA_DIR / "phan_hoi.jsonl"
-        ban_ghi_list = []
-        if tep_log.exists():
-            for dong in tep_log.read_text(encoding="utf-8").splitlines():
-                dong = dong.strip()
-                if not dong:
-                    continue
-                try:
-                    ban_ghi_list.append(json.loads(dong))
-                except Exception:
-                    continue
+        ban_ghi_list = doc_phan_hoi()
 
         if not ban_ghi_list:
             st.info("Chưa có dữ liệu phản hồi nào được ghi nhận. Khi người dân bấm đánh giá (Hiểu được / Chưa hiểu) hoặc yêu cầu cán bộ hỗ trợ, dữ liệu sẽ hiển thị tại đây.")
@@ -572,11 +629,7 @@ if "phan_hoi" in tabs:
                 "danh_gia_chua_hieu": "👎 Chưa hiểu",
                 "can_can_bo": "🙋 Cần cán bộ / Messenger",
             }
-            NHAN_NGON_NGU = {
-                "mong": "Tiếng Mông",
-                "tay": "Tiếng Tày",
-                "viet": "Tiếng Việt",
-            }
+            NHAN_NGON_NGU = {n.ma: n.ten for n in NN.DANH_SACH}
 
             f1, f2, f3 = st.columns([2, 1.2, 1.3])
             ds_thu_tuc = ["Tất cả thủ tục"] + sorted([x for x in df_log["ten_thu_tuc"].dropna().unique() if str(x).strip()])

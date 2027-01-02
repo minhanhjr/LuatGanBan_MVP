@@ -154,24 +154,21 @@ def _tao_the_doi_tac(dt: dict[str, Any]) -> str:
     )
 
 
-def hien_thi_doi_tac_bao_tro(
-    tieu_de: str = "Đối tác & Đơn vị bảo trợ",
-    hien_apag: bool = True,
-    tu_dong_giay: float = 4.0,
-) -> None:
-    """Hiển thị dải logo đối tác 1 hàng ngang duy nhất, có nút mũi tên ← → trượt mượt."""
+@st.cache_data(show_spinner=False)
+def _tao_html_doi_tac(tieu_de: str, hien_apag: bool, tu_dong_giay: float) -> str:
+    """Dựng và lưu cache HTML dải logo đối tác để tránh dựng lại mỗi lần Streamlit rerun."""
     danh_sach = [
         dt for dt in DANH_SACH_DOI_TAC
         if hien_apag or dt.get("ma") != "apag"
     ]
     if not danh_sach:
-        return
+        return ""
 
     day_the = "".join(_tao_the_doi_tac(dt) for dt in danh_sach)
     tieu_de_an_toan = escape(tieu_de)
     auto_ms = max(0, int(float(tu_dong_giay) * 1000))
 
-    html_doc = f"""<!DOCTYPE html>
+    return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="utf-8">
@@ -500,4 +497,17 @@ def hien_thi_doi_tac_bao_tro(
 </html>
 """
 
-    components.html(html_doc, height=325, scrolling=False)
+
+def hien_thi_doi_tac_bao_tro(
+    tieu_de: str = "Đối tác & Đơn vị bảo trợ",
+    hien_apag: bool = True,
+    tu_dong_giay: float = 4.0,
+) -> None:
+    """Hiển thị dải logo đối tác 1 hàng ngang duy nhất, có nút mũi tên ← → trượt mượt."""
+    html_doc = _tao_html_doi_tac(tieu_de, hien_apag, tu_dong_giay)
+    if not html_doc:
+        return
+    if hasattr(st, "iframe"):
+        st.iframe(html_doc, height=325, alt=tieu_de)
+    else:
+        components.html(html_doc, height=325, scrolling=False)
