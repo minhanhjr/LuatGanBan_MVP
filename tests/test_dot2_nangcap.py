@@ -189,6 +189,17 @@ class TestDot2NangCap(unittest.TestCase):
 
         self.assertEqual(len(idx.get("he_thong_mong") or {}), 8)
 
+        mong_tt = idx.get("theo_thu_tuc") or {}
+        self.assertEqual(len(mong_tt), 27)
+        for ma, rel in mong_tt.items():
+            p = REPO_ROOT / "data" / "audio_bank" / rel
+            self.assertTrue(p.is_file(), f"Thiếu file audio Mông thủ tục: {p}")
+            self.assertGreater(p.stat().st_size, 10_000)
+            self.assertEqual(p.read_bytes()[4:8], b"ftyp", f"Header M4A không hợp lệ: {p}")
+            found, tang = tts.phat_ngon_ngu("nyob zoo", ma_ngon_ngu="mong", key=ma)
+            self.assertEqual(found, p)
+            self.assertEqual(tang, "audio_bank")
+
     def test_06_da_ngon_ngu_va_r6_dich_nguoc_khong_cache(self):
         ma_bat = [n.ma for n in ngon_ngu.dang_dung()]
         for expected in ("mong", "dao", "tay", "hoa", "quang_dong", "khmer", "lao", "thai", "viet"):
@@ -220,8 +231,17 @@ class TestDot2NangCap(unittest.TestCase):
         self.assertIn("_ghi_tra_cuu_khong_dinh_danh", cd)
         self.assertIn("ghi_phan_hoi_khong_dinh_danh", cd)
         self.assertIn('".opus"', cd)
+        self.assertIn('b"OggS"', cd)
+        self.assertIn('tts_audio_bank("", key=tt.key, ma_ngon_ngu="mong")', cd)
         self.assertIn('f"he_thong_{ma_nn}"', cd)
         self.assertIn("st.iframe", cd)
+
+        gt = (REPO_ROOT / "giao_dien" / "gioi_thieu.py").read_text(encoding="utf-8")
+        self.assertIn("Tiếng Dao", gt)
+        self.assertIn("sys_dao_01_v1.opus", gt)
+
+        md = (REPO_ROOT / "migrate_data.py").read_text(encoding="utf-8")
+        self.assertIn("ON CONFLICT (key) DO UPDATE", md)
 
         qt = (REPO_ROOT / "giao_dien" / "quan_tri.py").read_text(encoding="utf-8")
         self.assertIn("csv.DictReader", qt)

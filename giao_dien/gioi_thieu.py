@@ -72,9 +72,10 @@ DATA_DIR = BEN_VUNG
 DATA_FILE = DATA_DIR / "gioi_thieu.md"
 _LEGACY_DATA_FILE = DATA / "gioi_thieu.md"
 
-# Đường dẫn đến các file âm thanh thu sẵn trong thư mục audio
+# Đường dẫn đến các file âm thanh thu sẵn trong thư mục audio & audio_bank
 AUDIO_MONG_FILE = ROOT / "audio" / "gioi_thieu_mong.m4a"
 AUDIO_VI_FILE = ROOT / "audio" / "gioi_thieu_vi.m4a"
+AUDIO_DAO_FILE = ROOT / "data" / "audio_bank" / "he_thong" / "dao" / "sys_dao_01_v1.opus"
 AUDIO_TAY_FILE = ROOT / "audio" / "gioi_thieu_tay.m4a"   # nếu có bản thu thì dùng bản thu
 
 # Chưa có bản thu tiếng Tày -> máy dịch đoạn ngắn này sang tiếng Tày rồi đọc (bản thử)
@@ -220,7 +221,7 @@ if u and u.get("vai_tro") == "admin":
 with st.container(key="lgb-tieng-gioi-thieu"):
     selected_lang = st.segmented_control(
         "Chọn ngôn ngữ phát âm",
-        options=["🔊 Tiếng Việt", "🔊 Tiếng Mông"] + (["🔊 Tiếng Tày"] if BAT_TIENG_TAY else []),
+        options=["🔊 Tiếng Việt", "🔊 Tiếng Mông", "🔊 Tiếng Dao"] + (["🔊 Tiếng Tày"] if BAT_TIENG_TAY else []),
         default=None,  # Không chọn sẵn, tránh tự động phát âm thanh khi mới vào trang
         key="intro_language_selector",
         label_visibility="collapsed"
@@ -235,6 +236,12 @@ if selected_lang == "🔊 Tiếng Mông":
         st.audio(str(AUDIO_MONG_FILE), format="audio/mp4", autoplay=True)
     else:
         st.warning("⚠️ Đang cập nhật tệp âm thanh tiếng Mông tại thư mục `audio/gioi_thieu_mong.m4a`.")
+elif selected_lang == "🔊 Tiếng Dao":
+    if AUDIO_DAO_FILE.exists():
+        st.audio(str(AUDIO_DAO_FILE), format="audio/ogg", autoplay=True)
+        st.caption("🎙️ Giọng người Dao bản địa thu sẵn.")
+    else:
+        st.warning("⚠️ Chưa có tệp âm thanh giới thiệu tiếng Dao (`data/audio_bank/he_thong/dao/sys_dao_01_v1.opus`).")
 elif selected_lang == "🔊 Tiếng Tày":
     if AUDIO_TAY_FILE.exists():
         st.audio(str(AUDIO_TAY_FILE), format="audio/mp4", autoplay=True)

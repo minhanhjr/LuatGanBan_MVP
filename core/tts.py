@@ -80,11 +80,15 @@ def tts_audio_bank(text: str, *, key: str | None = None,
                 if cand.exists():
                     return cand
 
-        # 2) Tương thích ngược với khóa chung cũ của tiếng Mông
+        # 2) Tương thích ngược với khóa chung cũ và thư mục thu âm của tiếng Mông
         if ma_ngon_ngu == "mong":
-            f = (bank.get("theo_thu_tuc") or {}).get(key)
+            f = (bank.get("theo_thu_tuc") or bank.get("theo_thu_tuc_mong") or {}).get(key)
             if f and (AUDIO_BANK / f).exists():
                 return AUDIO_BANK / f
+            for ext in (".m4a", ".mp3", ".wav", ".ogg", ".opus"):
+                cand = AUDIO_BANK / "thu_tuc" / "mong" / f"{key}{ext}"
+                if cand.exists():
+                    return cand
 
     if ma_ngon_ngu == "mong" and text:
         f = (bank.get("theo_cau") or {}).get(_chuan_hoa(text))

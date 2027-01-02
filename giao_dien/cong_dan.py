@@ -200,13 +200,23 @@ def _audio_b64(duong_dan: str) -> tuple[str, str]:
     p = Path(duong_dan)
     if not p.exists():
         return "", ""
-    ext = p.suffix.lower()
-    mime = (
-        "audio/mpeg" if ext == ".mp3"
-        else ("audio/mp4" if ext in (".m4a", ".mp4")
-              else ("audio/ogg" if ext in (".ogg", ".opus") else "audio/wav"))
-    )
-    return base64.b64encode(p.read_bytes()).decode(), mime
+    raw = p.read_bytes()
+    if raw[:4] == b"OggS":
+        mime = "audio/ogg"
+    elif len(raw) >= 8 and raw[4:8] == b"ftyp":
+        mime = "audio/mp4"
+    elif raw[:4] == b"RIFF":
+        mime = "audio/wav"
+    elif raw[:3] == b"ID3" or (len(raw) >= 2 and raw[0] == 0xFF and (raw[1] & 0xE0) == 0xE0):
+        mime = "audio/mpeg"
+    else:
+        ext = p.suffix.lower()
+        mime = (
+            "audio/mpeg" if ext == ".mp3"
+            else ("audio/mp4" if ext in (".m4a", ".mp4")
+                  else ("audio/ogg" if ext in (".ogg", ".opus") else "audio/wav"))
+        )
+    return base64.b64encode(raw).decode(), mime
 
 
 def _render_html_nhung(markup: str, *, height: int, alt: str | None = None) -> None:
@@ -346,7 +356,7 @@ def _thong_diep_loi(e: Exception) -> str:
 
 
 def _them_tieng_mong(box, kq: dict, tt, *, la_tieng_chon: bool) -> None:
-    box.write("Đang dịch sang tiếng Mông…")
+    box.write("Đang chuẩn bị hướng dẫn tiếng Mông…")
     t = time.perf_counter()
     try:
         kq["mong"] = _dich_mong(kq["kich_ban"])
@@ -358,9 +368,14 @@ def _them_tieng_mong(box, kq: dict, tt, *, la_tieng_chon: bool) -> None:
         kq["audio_mong"] = str(audio) if audio else ""
         kq["tang_tts"] = tang
     except Exception as e:
-        if la_tieng_chon:
-            kq["canh_bao"] = "Phần tiếng Mông chưa sẵn sàng, bà con nghe tạm tiếng Việt nhé."
         kq["_loi_mong"] = str(e)
+        from core.tts import tts_audio_bank
+        p_bank = tts_audio_bank("", key=tt.key, ma_ngon_ngu="mong")
+        if p_bank is not None:
+            kq["audio_mong"] = str(p_bank)
+            kq["tang_tts"] = "audio_bank"
+        elif la_tieng_chon:
+            kq["canh_bao"] = "Phần tiếng Mông chưa sẵn sàng, bà con nghe tạm tiếng Việt nhé."
 
 
 def _them_tieng_tay(box, kq: dict, tt=None, *, la_tieng_chon: bool) -> None:
@@ -809,8 +824,11 @@ def hien_ket_qua(kq: dict) -> None:
         cac_ma.append(NN.MA_TIENG_VIET)
 
     def _ghi_chu(ma: str) -> str:
-        if ma == "mong" and kq.get("tang_tts") == "vi_phonetic":
-            return "Giọng máy đọc tiếng dân tộc thiểu số."
+        if ma == "mong":
+            tang_mong = kq.get("tang_tts", "")
+            if tang_mong == "vi_phonetic":
+                return "Giọng máy đọc tiếng dân tộc thiểu số."
+            return NHAN_TANG.get(tang_mong, "") if tang_mong else ""
         if ma == "tay":
             tang_tay = kq.get("tang_tts_tay", "")
             return NHAN_TANG.get(tang_tay, "Giọng máy đọc tiếng dân tộc thiểu số.") if tang_tay else "Giọng máy đọc tiếng dân tộc thiểu số."

@@ -68,16 +68,18 @@ def run_migration() -> tuple[int, int]:
                     if ma and (ten or nd_vi):
                         cur.execute(
                             """
-                            INSERT INTO thu_tuc_hanh_chinh (ma_thu_tuc, ten_thu_tuc, noi_dung_tieng_viet, noi_dung_tieng_hmong, sdt_can_bo, trang_thai, nguoi_tao)
-                            VALUES (%s, %s, %s, %s, %s, 'da_duyet', 'system_migration')
-                            ON CONFLICT (ma_thu_tuc) DO UPDATE
-                            SET ten_thu_tuc = EXCLUDED.ten_thu_tuc,
+                            INSERT INTO thu_tuc_hanh_chinh (key, ma_thu_tuc, ten_thu_tuc, noi_dung_tieng_viet, noi_dung_tieng_hmong, sdt_can_bo, trang_thai, nguoi_tao, updated_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, 'da_duyet', 'system_migration', CURRENT_TIMESTAMP)
+                            ON CONFLICT (key) DO UPDATE
+                            SET ma_thu_tuc = EXCLUDED.ma_thu_tuc,
+                                ten_thu_tuc = EXCLUDED.ten_thu_tuc,
                                 noi_dung_tieng_viet = EXCLUDED.noi_dung_tieng_viet,
                                 noi_dung_tieng_hmong = EXCLUDED.noi_dung_tieng_hmong,
                                 sdt_can_bo = EXCLUDED.sdt_can_bo,
-                                trang_thai = 'da_duyet';
+                                trang_thai = 'da_duyet',
+                                updated_at = CURRENT_TIMESTAMP;
                             """,
-                            (ma, ten, nd_vi, nd_hm, sdt),
+                            (ma, ma, ten, nd_vi, nd_hm, sdt),
                         )
                         count += 1
             except Exception as exc:
