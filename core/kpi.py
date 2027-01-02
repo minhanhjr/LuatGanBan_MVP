@@ -1,26 +1,65 @@
 # -*- coding: utf-8 -*-
 """Module đo lường KPI tự động (KT12) và Nhật ký hệ thống không định danh (R6).
 
-Tuyệt đối không lưu tên, SĐT, giọng nói hay nội dung câu hỏi cá nhân của người dân.
+Lưu trữ trong vùng bền vững `data/cache/ben_vung/` (gắn volume Docker) để
+không bị mất dữ liệu khi dựng lại container. Tuyệt đối không lưu tên, SĐT,
+giọng nói hay nội dung câu hỏi cá nhân của người dân.
 """
 from __future__ import annotations
 
+from collections import Counter
+from contextlib import contextmanager
+from datetime import datetime
 import json
 import os
-from collections import Counter
-from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+import threading
 from typing import Any
 
-from core.config import DATA
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
-NHAT_KY_FILE = DATA / "nhat_ky_khong_dinh_danh.json"
-PHAN_HOI_FILE = DATA / "phan_hoi.jsonl"
-GIOI_HAN_BAN_GHI_NHAT_KY = 2000  # Giới hạn kích thước tệp bảo vệ ổ đĩa VPS 14 GB trống
+from core.config import BEN_VUNG, DATA, di_chuyen_tu_ban_cu
+
+_DEFAULT_NHAT_KY = BEN_VUNG / "nhat_ky_khong_dinh_danh.json"
+_LEGACY_NHAT_KY = DATA / "nhat_ky_khong_dinh_danh.json"
+_DEFAULT_PHAN_HOI = BEN_VUNG / "phan_hoi.jsonl"
+_LEGACY_PHAN_HOI = DATA / "phan_hoi.jsonl"
+
+NHAT_KY_FILE = _DEFAULT_NHAT_KY
+PHAN_HOI_FILE = _DEFAULT_PHAN_HOI
+GIOI_HAN_BAN_GHI_NHAT_KY = 2000  # Giới hạn kích thước tệp bảo vệ ổ đĩa VPS
+
+_KPI_IO_LOCK = threading.Lock()
+
+
+@contextmanager
+def _khoa_tep(duong_dan: Path):
+    with _KPI_IO_LOCK:
+        duong_dan.parent.mkdir(parents=True, exist_ok=True)
+        if fcntl is None:
+            yield
+            return
+        lock_path = duong_dan.with_suffix(".lock")
+        with lock_path.open("a+", encoding="utf-8") as lf:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+def _dam_bao_di_chuyen(path: Path, default_path: Path, legacy_path: Path) -> None:
+    if path == default_path:
+        di_chuyen_tu_ban_cu(path, legacy_path)
 
 
 def doc_nhat_ky(tep: Path | None = None) -> list[dict[str, Any]]:
     path = tep or NHAT_KY_FILE
+    _dam_bao_di_chuyen(path, _DEFAULT_NHAT_KY, _LEGACY_NHAT_KY)
     if not path.exists():
         return []
     try:
@@ -39,8 +78,9 @@ def ghi_nhat_ky_khong_dinh_danh(
     thoi_gian_ms: int | None = None,
     tep: Path | None = None,
 ) -> dict[str, Any]:
-    """Ghi một bản ghi hoạt động không định danh (atomic write, giữ tối đa 2000 dòng)."""
+    """Ghi một bản ghi hoạt động không định danh (khóa tệp + atomic write, giữ tối đa 2000 dòng)."""
     path = tep or NHAT_KY_FILE
+    _dam_bao_di_chuyen(path, _DEFAULT_NHAT_KY, _LEGACY_NHAT_KY)
     now = datetime.now()
     ban_ghi: dict[str, Any] = {
         "thoi_gian": now.isoformat(timespec="seconds"),
@@ -54,20 +94,47 @@ def ghi_nhat_ky_khong_dinh_danh(
     if thoi_gian_ms is not None:
         ban_ghi["thoi_gian_ms"] = int(max(0, thoi_gian_ms))
 
-    logs = doc_nhat_ky(path)
-    logs.append(ban_ghi)
-    if len(logs) > GIOI_HAN_BAN_GHI_NHAT_KY:
-        logs = logs[-GIOI_HAN_BAN_GHI_NHAT_KY:]
+    with _khoa_tep(path):
+        logs = doc_nhat_ky(path)
+        logs.append(ban_ghi)
+        if len(logs) > GIOI_HAN_BAN_GHI_NHAT_KY:
+            logs = logs[-GIOI_HAN_BAN_GHI_NHAT_KY:]
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(logs, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+        tep_tam: Path | None = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                    prefix=".nhatky_", suffix=".tmp", delete=False) as tf:
+                tep_tam = Path(tf.name)
+                json.dump(logs, tf, ensure_ascii=False, indent=2)
+                tf.flush()
+                os.fsync(tf.fileno())
+            os.replace(tep_tam, path)
+            tep_tam = None
+        finally:
+            if tep_tam is not None:
+                tep_tam.unlink(missing_ok=True)
+    return ban_ghi
+
+
+def ghi_phan_hoi_khong_dinh_danh(
+    ban_ghi: dict[str, Any],
+    tep: Path | None = None,
+) -> dict[str, Any]:
+    """Ghi nối 1 dòng JSONL phản hồi không định danh vào vùng bền vững (có khóa tệp)."""
+    path = tep or PHAN_HOI_FILE
+    _dam_bao_di_chuyen(path, _DEFAULT_PHAN_HOI, _LEGACY_PHAN_HOI)
+    dong = json.dumps(ban_ghi, ensure_ascii=False) + "\n"
+    with _khoa_tep(path):
+        with path.open("a", encoding="utf-8") as f:
+            f.write(dong)
+            f.flush()
+            os.fsync(f.fileno())
     return ban_ghi
 
 
 def doc_phan_hoi(tep: Path | None = None) -> list[dict[str, Any]]:
     path = tep or PHAN_HOI_FILE
+    _dam_bao_di_chuyen(path, _DEFAULT_PHAN_HOI, _LEGACY_PHAN_HOI)
     if not path.exists():
         return []
     out: list[dict[str, Any]] = []

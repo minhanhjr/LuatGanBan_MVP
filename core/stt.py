@@ -16,18 +16,33 @@ PROMPT_VI = (
     "họ nói bằng tiếng Việt có dấu. Chỉ trả về câu nói, không thêm gì khác. "
     "Nếu không nghe được, trả về đúng chữ: KHONG_RO"
 )
-PROMPT_HMONG = (
-    "Đây là ghi âm tiếng Mông (Hmong). Hãy gõ lại nội dung bằng chữ Mông RPA, "
-    "sau đó xuống dòng và ghi bản dịch tiếng Việt sau tiền tố 'VI: '. "
-    "Nếu không nghe được, trả về đúng chữ: KHONG_RO"
+
+
+def _tao_prompt_stt(ten_tieng: str, huong_dan_chu: str) -> str:
+    return (
+        f"Đây là ghi âm {ten_tieng}. {huong_dan_chu}, "
+        "sau đó xuống dòng và ghi bản dịch tiếng Việt sau tiền tố 'VI: '. "
+        "Nếu không nghe được, trả về đúng chữ: KHONG_RO"
+    )
+
+
+PROMPT_HMONG = _tao_prompt_stt("tiếng Mông (Hmong)", "Hãy gõ lại nội dung bằng chữ Mông RPA")
+PROMPT_TAY = _tao_prompt_stt(
+    "tiếng Tày (có thể lẫn tiếng Nùng hoặc tiếng Việt)",
+    "Hãy gõ lại nội dung bằng chữ Tày–Nùng hệ Latinh",
 )
-PROMPT_TAY = (
-    "Đây là ghi âm tiếng Tày (có thể lẫn tiếng Nùng hoặc tiếng Việt). Hãy gõ lại "
-    "nội dung bằng chữ Tày–Nùng hệ Latinh, sau đó xuống dòng và ghi bản dịch "
-    "tiếng Việt sau tiền tố 'VI: '. "
-    "Nếu không nghe được, trả về đúng chữ: KHONG_RO"
-)
-_PROMPT_THEO_TIENG = {"mong": PROMPT_HMONG, "tay": PROMPT_TAY}
+
+_PROMPT_THEO_TIENG = {
+    "mong": PROMPT_HMONG,
+    "tay": PROMPT_TAY,
+    "dao": _tao_prompt_stt("tiếng Dao (có thể lẫn tiếng Việt)", "Hãy tóm tắt ngắn ý hỏi bằng chữ Latinh"),
+    "hoa": _tao_prompt_stt("tiếng Hoa Phổ thông", "Hãy gõ lại nội dung bằng chữ Hán giản thể"),
+    "quang_dong": _tao_prompt_stt("tiếng Hoa Quảng Đông", "Hãy gõ lại nội dung bằng chữ Hán phồn thể"),
+    "khmer": _tao_prompt_stt("tiếng Khmer", "Hãy gõ lại nội dung bằng chữ Khmer"),
+    "lao": _tao_prompt_stt("tiếng Lào", "Hãy gõ lại nội dung bằng chữ Lào"),
+    "thai": _tao_prompt_stt("tiếng Thái", "Hãy gõ lại nội dung bằng chữ Thái"),
+    "bana": _tao_prompt_stt("tiếng Ba Na", "Hãy gõ lại nội dung bằng chữ Ba Na hệ Latinh"),
+}
 
 
 def _mime(name: str) -> str:
@@ -36,14 +51,14 @@ def _mime(name: str) -> str:
         return "audio/mpeg"
     if n.endswith(".m4a"):
         return "audio/mp4"
-    if n.endswith(".ogg"):
+    if n.endswith((".ogg", ".opus")):
         return "audio/ogg"
     return "audio/wav"
 
 
 def stt_gemini(audio_bytes: bytes, *, ten_file: str = "rec.wav", tieng_mong: bool = False,
                ngon_ngu: str | None = None) -> str:
-    """ngon_ngu: 'mong' | 'tay' | 'viet'. Để trống thì suy ra từ tieng_mong (tương thích cũ)."""
+    """ngon_ngu: mã trong core.ngon_ngu ('mong', 'tay', 'hoa', 'khmer', 'viet'...)."""
     ngon_ngu = ngon_ngu or ("mong" if tieng_mong else "viet")
     part = types.Part.from_bytes(data=audio_bytes, mime_type=_mime(ten_file))
     noi_dung = [_PROMPT_THEO_TIENG.get(ngon_ngu, PROMPT_VI), part]

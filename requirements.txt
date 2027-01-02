@@ -10,7 +10,7 @@ psycopg2-binary>=2.9.0
 
 # --- giọng nói ---
 gTTS>=2.5                    # TTS tiếng Việt (dùng cho cả phiên âm tiếng Mông)
-# edge-tts>=6.1              # tuỳ chọn: giọng Việt tự nhiên hơn gTTS
+edge-tts>=6.1                # giọng Neural tự nhiên (Việt, Hoa, Quảng Đông, Khmer, Lào, Thái)
 SpeechRecognition>=3.10      # dự phòng khi Gemini STT lỗi
 
 # --- tuỳ chọn: nhà cung cấp dịch khác ---

@@ -2,8 +2,9 @@
 import streamlit as st
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from core import auth
-from core.config import BAT_TIENG_TAY
+from core.config import BAT_TIENG_TAY, BEN_VUNG, DATA, di_chuyen_tu_ban_cu
 from giao_dien.van_ban_ui import doc_tep_van_ban, hien_thi_van_ban
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,10 +66,11 @@ st.page_link("giao_dien/cong_dan.py", label="Quay lại trang Hỏi đáp chính
 st.markdown("<hr style='margin: 8px 0 15px 0;'>", unsafe_allow_html=True)
 
 # ==============================================================================
-# CƠ CHẾ LƯU TRỮ FILE CỨNG & QUẢN TRỊ NỘI DUNG GIỚI THIỆU
+# CƠ CHẾ LƯU TRỮ FILE CỨNG BỀN VỮNG & QUẢN TRỊ NỘI DUNG GIỚI THIỆU
 # ==============================================================================
-DATA_DIR = ROOT / "data"
+DATA_DIR = BEN_VUNG
 DATA_FILE = DATA_DIR / "gioi_thieu.md"
+_LEGACY_DATA_FILE = DATA / "gioi_thieu.md"
 
 # Đường dẫn đến các file âm thanh thu sẵn trong thư mục audio
 AUDIO_MONG_FILE = ROOT / "audio" / "gioi_thieu_mong.m4a"
@@ -98,8 +100,9 @@ def _audio_gioi_thieu_tay(phien_ban: int = 2) -> str:
         return ""
 
 def load_intro_content():
-    """Đọc nội dung từ file cứng, nếu chưa có thì trả về nội dung chuẩn đầy đủ."""
+    """Đọc nội dung từ file bền vững, nếu chưa có thì trả về nội dung chuẩn đầy đủ."""
     try:
+        di_chuyen_tu_ban_cu(DATA_FILE, _LEGACY_DATA_FILE)
         if DATA_FILE.exists():
             content = DATA_FILE.read_text(encoding="utf-8")
             if content.strip():
@@ -149,17 +152,29 @@ def load_intro_content():
 """
 
 def save_intro_content(content):
-    """Lưu vĩnh viễn nội dung vào file cứng."""
+    """Lưu vĩnh viễn nội dung vào vùng bền vững (atomic write)."""
+    tep_tam: Path | None = None
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        DATA_FILE.write_text(content, encoding="utf-8")
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=DATA_DIR,
+                                prefix=".gioi_thieu_", suffix=".tmp", delete=False) as tf:
+            tep_tam = Path(tf.name)
+            tf.write(content)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tep_tam, DATA_FILE)
+        tep_tam = None
         return True
     except Exception as e:
         st.error(f"Lỗi khi lưu tệp hệ thống: {e}")
         return False
+    finally:
+        if tep_tam is not None:
+            tep_tam.unlink(missing_ok=True)
 
-if "intro_content" not in st.session_state:
-    st.session_state["intro_content"] = load_intro_content()
+# Đọc mới nhất từ vùng lưu trữ bền vững để mọi phiên thấy ngay bản cập nhật
+current_intro_content = load_intro_content()
+st.session_state["intro_content"] = current_intro_content
 
 # Phân quyền Admin chỉnh sửa nội dung
 u = auth.nguoi_dang_nhap()

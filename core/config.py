@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -11,11 +13,36 @@ TTHC_DIR = DATA / "tthc"
 MANIFEST = DATA / "manifest.json"
 CACHE_SIMPLIFIED = DATA / "cache" / "simplified"
 CACHE_AUDIO = DATA / "cache" / "audio"
+# Thư mục lưu dữ liệu bền vững nằm trong volume Docker data/cache,
+# tách khỏi CACHE_SIMPLIFIED và CACHE_AUDIO để nút xóa cache không chạm vào.
+BEN_VUNG = DATA / "cache" / "ben_vung"
 AUDIO_BANK = DATA / "audio_bank"          # câu thu sẵn do người Mông đọc (nếu có)
 RAW_EXCEL = DATA / "raw_excel"
 
-for _p in (CACHE_SIMPLIFIED, CACHE_AUDIO, AUDIO_BANK, RAW_EXCEL, TTHC_DIR):
+for _p in (CACHE_SIMPLIFIED, CACHE_AUDIO, BEN_VUNG, AUDIO_BANK, RAW_EXCEL, TTHC_DIR):
     _p.mkdir(parents=True, exist_ok=True)
+
+
+def di_chuyen_tu_ban_cu(dich: Path, nguon_cu: Path) -> None:
+    """Sao chép một lần từ vị trí cũ (data/) sang vùng bền vững nếu tệp mới chưa tồn tại."""
+    if dich.exists() or not nguon_cu.exists() or not nguon_cu.is_file():
+        return
+    tep_tam: Path | None = None
+    try:
+        dich.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=dich.parent, prefix=f".{dich.name}.", suffix=".tmp", delete=False) as tf:
+            tep_tam = Path(tf.name)
+            with nguon_cu.open("rb") as src:
+                shutil.copyfileobj(src, tf)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tep_tam, dich)
+        tep_tam = None
+    except OSError:
+        pass
+    finally:
+        if tep_tam is not None:
+            tep_tam.unlink(missing_ok=True)
 
 # ------------------------------------------------------------------ Models
 # Google khai tử / đổi tên model khá thường xuyên (gemini-2.5-pro đã bị gỡ với

@@ -151,8 +151,9 @@ def phan_loai_nhom(cau_noi: str) -> dict:
         + "\n".join(f"- {k}: {v}" for k, v in DANH_MUC_THU_TUC.items())
         + f'\n\nBà con nói: "{cau_noi}"'
     )
+    # Tuân thủ R6: tuyệt đối không ghi câu hỏi/ý định người dân ra ổ đĩa
     return goi_gemini_json(prompt, schema=SCHEMA_NHOM, system=SYSTEM_PHAN_LOAI,
-                           vai_tro="fast", temperature=0.0, cache_tag="nhom")
+                           vai_tro="fast", temperature=0.0, cache_dir=None, cache_tag="nhom")
 
 
 def chon_thu_tuc(cau_noi: str, nhom: str) -> dict:
@@ -169,8 +170,9 @@ def chon_thu_tuc(cau_noi: str, nhom: str) -> dict:
         "không có yếu tố nước ngoài, không phải đăng ký lại) trừ khi bà con nói rõ khác.\n\n"
         + json.dumps(ds, ensure_ascii=False, indent=1)
     )
+    # Tuân thủ R6: tuyệt đối không ghi câu hỏi người dân ra ổ đĩa
     return goi_gemini_json(prompt, schema=SCHEMA_CHI_TIET, system=SYSTEM_PHAN_LOAI,
-                           vai_tro="fast", temperature=0.0, cache_tag="chitiet")
+                           vai_tro="fast", temperature=0.0, cache_dir=None, cache_tag="chitiet")
 
 
 def dinh_tuyen(cau_noi: str) -> dict:

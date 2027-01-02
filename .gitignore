@@ -1,10 +1,33 @@
 # ===== BÍ MẬT — TUYỆT ĐỐI KHÔNG ĐẨY LÊN GITHUB =====
+.env
+.env.*
 .streamlit/secrets.toml
-data/users.json          # tài khoản sẽ tự tạo lại khi app khởi động
+# Tài khoản sẽ tự tạo lại khi app khởi động (không đẩy lên Git)
+data/users.json
 
-# ===== Sinh lại được, không cần đưa lên =====
-data/cache/audio/        # file mp3, gTTS tạo lại trong 1-2 giây
-data/cache/models.json   # danh sách model, tự dò lại
+# ===== Dữ liệu vận hành & nhật ký trên máy chủ =====
+data/phan_hoi.jsonl
+data/nhat_ky_khong_dinh_danh.json
+data/gioi_thieu.md
+data/dieu_khoan.md
+data/cache/ben_vung/
+data/cache/cau_hinh/
+Caddyfile
+Caddyfile.*
+docker-compose.yml.bak
+backup.sh
+
+# ===== Sinh lại được hoặc bộ nhớ tạm câu hỏi (tuân thủ R6) =====
+# File mp3 TTS tạo lại tự động
+data/cache/audio/
+# Danh sách model Gemini tự dò lại
+data/cache/models.json
+# Không bao giờ đẩy bộ nhớ tạm phân loại/dịch câu hỏi người dân lên Git
+data/cache/simplified/nhom_*.json
+data/cache/simplified/chitiet_*.json
+data/cache/simplified/dich_*.json
+data/cache/simplified/dich_tay_*.json
+
 __pycache__/
 *.pyc
 .venv/
@@ -15,7 +38,7 @@ _backup/
 # ===== PHẢI ĐƯA LÊN (ghi rõ để không ai lỡ tay ignore) =====
 # data/manifest.json          danh mục 27 thủ tục
 # data/tthc/                  28 PDF đã bóc + text
-# data/cache/simplified/      câu trả lời đã duyệt  <-- QUAN TRỌNG NHẤT
+# data/cache/simplified/tt_*  câu trả lời đã duyệt  <-- QUAN TRỌNG NHẤT
 # data/glossary_hmong.csv
 # data/kho_ghi_de.json
 # data/audio_bank/            giọng người Mông thu sẵn

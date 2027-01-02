@@ -136,8 +136,10 @@ st.html("""
   [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], [data-testid="manage-app-button"], .stAppDeployButton, #MainMenu, footer, [class*="viewerBadge"], [class*="profileContainer"], [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] { display: none !important; }
   header[data-testid="stHeader"] { background: transparent !important; height: 0 !important; min-height: 0 !important; }
   .block-container { padding-top: 1.2rem !important; padding-bottom: 3rem !important; max-width: 900px !important; }
-  iframe[title="streamlit.components.v1.html"] { border: 0 !important; }
-  iframe[title="streamlit.components.v1.html"][height="0"] { height: 0 !important; display: block !important; }
+  iframe[title="streamlit.components.v1.html"], iframe[data-testid="stIFrame"] { border: 0 !important; }
+  iframe[title="streamlit.components.v1.html"][height="0"],
+  iframe[title="lgb-trang-bao"],
+  div[data-testid="stElementContainer"]:has(iframe[title="lgb-trang-bao"]) { height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; display: block !important; }
 
   /* Header dự án gọn gàng */
   .lgb-header { display: inline-flex; align-items: center; gap: 6px; margin: 0 !important; padding: 0 !important; line-height: 1.2; }
@@ -225,7 +227,7 @@ st.html("""
 # ==========================================================================
 # CHẶN GOOGLE TRANSLATE LÀM MẤT CHỮ & DỌN TRANG BAO NGOÀI CỦA STREAMLIT
 # ==========================================================================
-_html("""
+_SCRIPT_TRANG_BAO = """
 <script>
 (function() {
     function cauHinhTrangBao() {
@@ -271,7 +273,11 @@ _html("""
     }
 })();
 </script>
-""", height=0)
+"""
+if hasattr(st, "iframe"):
+    st.iframe(_SCRIPT_TRANG_BAO, height=1, alt="lgb-trang-bao")
+else:
+    _html(_SCRIPT_TRANG_BAO, height=0)
 
 
 @st.cache_data(show_spinner=False)
@@ -374,13 +380,21 @@ with col_dang_nhap:
                 ten = st.text_input("Tên đăng nhập", placeholder="Nhập tài khoản...")
                 mk = st.text_input("Mật khẩu", type="password", placeholder="Nhập mật khẩu...")
                 if st.form_submit_button("Đăng nhập", type="primary", use_container_width=True):
-                    nd = auth.kiem_tra_dang_nhap(ten, mk)
-                    if nd:
-                        st.session_state["nguoi_dung"] = nd
-                        st.success("Thành công!")
-                        st.rerun()
+                    con_khoa = auth.kiem_tra_khoa_dang_nhap(ten)
+                    if con_khoa > 0:
+                        st.error(f"Tài khoản đang tạm khóa đăng nhập ({con_khoa} giây) do nhập sai nhiều lần.")
                     else:
-                        st.error("Sai tài khoản/mật khẩu.")
+                        nd = auth.kiem_tra_dang_nhap(ten, mk)
+                        if nd:
+                            st.session_state["nguoi_dung"] = nd
+                            st.success("Thành công!")
+                            st.rerun()
+                        else:
+                            con_khoa_sau = auth.kiem_tra_khoa_dang_nhap(ten)
+                            if con_khoa_sau > 0:
+                                st.error(f"Nhập sai quá nhiều lần. Tạm khóa đăng nhập trong {con_khoa_sau} giây.")
+                            else:
+                                st.error("Sai tài khoản/mật khẩu.")
 
 # Cán bộ đã đăng nhập: hiện hàng nút chuyển trang ngay dưới header
 if auth.nguoi_dang_nhap():

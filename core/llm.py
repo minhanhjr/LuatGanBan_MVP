@@ -20,6 +20,7 @@ import os
 import re
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from google import genai
@@ -71,11 +72,30 @@ def _doc_file() -> dict:
     return {}
 
 
+def _ghi_json_an_toan(path: Path, data: Any, *, indent: int | None = None) -> None:
+    """Ghi tệp JSON nguyên tử (atomic write) để tránh hỏng dữ liệu khi nhiều phiên ghi đồng thời."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tep_tam: Path | None = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                prefix=f".{path.name}.", suffix=".tmp", delete=False) as tf:
+            tep_tam = Path(tf.name)
+            json.dump(data, tf, ensure_ascii=False, indent=indent)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tep_tam, path)
+        tep_tam = None
+    except OSError:
+        pass
+    finally:
+        if tep_tam is not None:
+            tep_tam.unlink(missing_ok=True)
+
+
 def _ghi_file(**truong) -> None:
     d = _doc_file()
     d.update(truong)
-    CACHE_MODELS.parent.mkdir(parents=True, exist_ok=True)
-    CACHE_MODELS.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    _ghi_json_an_toan(CACHE_MODELS, d, indent=1)
 
 
 # ======================================================== SỔ ĐEN MODEL
@@ -248,7 +268,12 @@ def goi_gemini(
               json.dumps(schema, sort_keys=True) if schema else "")
     cfile = (cache_dir / f"{cache_tag}_{ck}.json") if cache_dir else None
     if cfile and cfile.exists():
-        return json.loads(cfile.read_text(encoding="utf-8"))["text"]
+        try:
+            cached = json.loads(cfile.read_text(encoding="utf-8"))
+            if isinstance(cached, dict) and isinstance(cached.get("text"), str):
+                return cached["text"]
+        except (OSError, ValueError, TypeError):
+            pass
 
     cfg: dict[str, Any] = {"temperature": temperature}
     if system:
@@ -269,9 +294,10 @@ def goi_gemini(
             )
             text = (resp.text or "").strip()
             if cfile and text:
-                cfile.write_text(
-                    json.dumps({"text": text, "model": ten_model, "ts": time.time()},
-                               ensure_ascii=False), encoding="utf-8")
+                _ghi_json_an_toan(
+                    cfile,
+                    {"text": text, "model": ten_model, "ts": time.time()},
+                )
             return text
 
         except Exception as e:

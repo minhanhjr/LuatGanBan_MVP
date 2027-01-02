@@ -1,5 +1,18 @@
 {
   "theo_thu_tuc": {},
+  "theo_thu_tuc_dao": {
+    "1.000110": "thu_tuc/dao/1.000110.m4a",
+    "1.000689": "thu_tuc/dao/1.000689.m4a",
+    "1.000893": "thu_tuc/dao/1.000893.m4a",
+    "1.001020": "thu_tuc/dao/1.001020.m4a",
+    "1.001193": "thu_tuc/dao/1.001193.m4a",
+    "1.001695": "thu_tuc/dao/1.001695.m4a",
+    "1.003583": "thu_tuc/dao/1.003583.m4a",
+    "1.004772": "thu_tuc/dao/1.004772.m4a",
+    "1.004884": "thu_tuc/dao/1.004884.m4a",
+    "2.000522": "thu_tuc/dao/2.000522.m4a",
+    "2.000528": "thu_tuc/dao/2.000528.m4a"
+  },
   "he_thong_mong": {
     "sys_clarify": "he_thong/mong/2.m4a",
     "sys_out_of_scope": "he_thong/mong/3.m4a",
@@ -9,6 +22,21 @@
     "sys_network_err": "he_thong/mong/7.m4a",
     "sys_unclear_law": "he_thong/mong/8.m4a",
     "sys_replay": "he_thong/mong/9.m4a"
+  },
+  "he_thong_dao": {
+    "sys_intro": "he_thong/dao/sys_dao_01_v1.opus",
+    "sys_clarify": "he_thong/dao/sys_dao_02_v1.opus",
+    "sys_out_of_scope": "he_thong/dao/sys_dao_03_v1.opus",
+    "sys_unclear_stt": "he_thong/dao/sys_dao_04_v1.opus",
+    "sys_pending": "he_thong/dao/sys_dao_05_v1.opus",
+    "sys_disclaimer": "he_thong/dao/sys_dao_06_v1.opus",
+    "sys_network_err": "he_thong/dao/sys_dao_07_v1.opus",
+    "sys_unclear_law": "he_thong/dao/sys_dao_08_v1.opus",
+    "sys_replay": "he_thong/dao/sys_dao_09_v1.opus"
+  },
+  "nguon_audio": {
+    "mong": "ban_dia",
+    "dao": "ban_dia"
   },
   "theo_cau": {
     "bà con muốn hỏi về việc gì ạ? bà con nói rõ hơn giúp máy nhé.": "he_thong/mong/2.m4a",

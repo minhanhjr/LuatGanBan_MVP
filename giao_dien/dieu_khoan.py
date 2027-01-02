@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
+import os
 import streamlit as st
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from core import auth
+from core.config import BEN_VUNG, DATA, di_chuyen_tu_ban_cu
 from giao_dien.van_ban_ui import doc_tep_van_ban, hien_thi_van_ban
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,15 +56,17 @@ st.page_link("giao_dien/cong_dan.py", label="Quay lại trang Hỏi đáp chính
 st.markdown("<hr style='margin: 8px 0 15px 0;'>", unsafe_allow_html=True)
 
 # ==============================================================================
-# CƠ CHẾ LƯU TRỮ FILE CỨNG (.md, .txt, .docx)
+# CƠ CHẾ LƯU TRỮ FILE CỨNG BỀN VỮNG (.md, .txt, .docx)
 # ==============================================================================
-DATA_DIR = ROOT / "data"
+DATA_DIR = BEN_VUNG
 DATA_FILE = DATA_DIR / "dieu_khoan.md"
+_LEGACY_DATA_FILE = DATA / "dieu_khoan.md"
 
 
 def load_terms_content() -> str:
-    """Đọc nội dung điều khoản từ file cứng đã lưu."""
+    """Đọc nội dung điều khoản từ file bền vững đã lưu."""
     try:
+        di_chuyen_tu_ban_cu(DATA_FILE, _LEGACY_DATA_FILE)
         if DATA_FILE.exists():
             content = DATA_FILE.read_text(encoding="utf-8")
             if content.strip():
@@ -72,18 +77,29 @@ def load_terms_content() -> str:
 
 
 def save_terms_content(content: str) -> bool:
-    """Lưu vĩnh viễn nội dung điều khoản vào file cứng."""
+    """Lưu vĩnh viễn nội dung điều khoản vào vùng bền vững (atomic write)."""
+    tep_tam: Path | None = None
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        DATA_FILE.write_text(content, encoding="utf-8")
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=DATA_DIR,
+                                prefix=".dieu_khoan_", suffix=".tmp", delete=False) as tf:
+            tep_tam = Path(tf.name)
+            tf.write(content)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tep_tam, DATA_FILE)
+        tep_tam = None
         return True
     except Exception as e:
         st.error(f"Lỗi khi lưu tệp hệ thống: {e}")
         return False
+    finally:
+        if tep_tam is not None:
+            tep_tam.unlink(missing_ok=True)
 
 
-if "terms_content" not in st.session_state:
-    st.session_state["terms_content"] = load_terms_content()
+# Đọc mới nhất từ vùng lưu trữ bền vững để mọi phiên thấy ngay bản cập nhật
+st.session_state["terms_content"] = load_terms_content()
 
 # ==============================================================================
 # PHÂN QUYỀN CÁN BỘ & ADMIN: TẢI FILE LÊN HOẶC SỬA THỦ CÔNG
