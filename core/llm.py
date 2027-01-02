@@ -223,6 +223,19 @@ def trang_thai_llm() -> dict[str, Any]:
     }
 
 
+def _tao_client(api_key: str) -> genai.Client:
+    """Tạo client với timeout 25s và attempts=1 để nhảy model/key tức thì, tránh SDK treo khi 503/429."""
+    http_cls = getattr(types, "HttpOptions", None)
+    retry_cls = getattr(types, "HttpRetryOptions", None)
+    if http_cls is not None and retry_cls is not None:
+        try:
+            opts = http_cls(timeout=25000, retry_options=retry_cls(attempts=1))
+            return genai.Client(api_key=api_key, http_options=opts)
+        except Exception:
+            pass
+    return genai.Client(api_key=api_key)
+
+
 def get_client(api_key: str | None = None, *, tier: str | None = None) -> genai.Client:
     """Lấy Gemini client theo tier ('paid' | 'free') hoặc theo api_key truyền thẳng."""
     if api_key is not None:
@@ -232,7 +245,7 @@ def get_client(api_key: str | None = None, *, tier: str | None = None) -> genai.
         cached = _clients.get(f"custom:{k}")
         if cached and cached[0] == k:
             return cached[1]
-        cli = genai.Client(api_key=k)
+        cli = _tao_client(k)
         _clients[f"custom:{k}"] = (k, cli)
         return cli
 
@@ -255,7 +268,7 @@ def get_client(api_key: str | None = None, *, tier: str | None = None) -> genai.
         cached = _clients.get(t)
         if cached and cached[0] == k:
             return cached[1]
-        cli = genai.Client(api_key=k)
+        cli = _tao_client(k)
         _clients[t] = (k, cli)
         _danh_sach_tier[t] = None
         _da_chon_tier.setdefault(t, {}).clear()
@@ -541,7 +554,7 @@ def goi_gemini_raw(
     vai_tro: str = "fast",
     schema: dict | None = None,
     temperature: float = 0.2,
-    max_retry: int = 4,
+    max_retry: int = 6,
     max_output_tokens: int | None = None,
 ) -> str:
     """Gọi Gemini dùng chung cho cả text và STT đa phương thức, tự động chuyển Paid <-> Free."""
