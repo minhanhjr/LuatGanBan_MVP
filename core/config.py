@@ -65,7 +65,8 @@ UU_TIEN_FAST = [             # phân loại ý định, dịch -> nhanh, rẻ, h
     "gemini-2.5-flash-lite", "gemini-2.5-flash",
 ]
 UU_TIEN_STT = [              # nghe audio -> cần model đa phương thức đầy đủ
-    "gemini-3.8-flash", "gemini-3.7-flash", "gemini-flash-latest", "gemini-2.5-flash",
+    "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+    "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest", "gemini-2.5-flash",
 ]
 
 # Model KHÔNG dùng để sinh văn bản (ảnh, giọng nói, nhúng, robot, nhạc...).

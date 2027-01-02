@@ -514,6 +514,8 @@ def _phan_tich_loi(e: Exception) -> tuple[str, float]:
     if "invalid_argument" in thap and ("schema" in thap or "response_mime" in thap
                                        or "json" in thap):
         return "model_hong", cho
+    if "503" in thap or "unavailable" in thap or "overloaded" in thap or "high demand" in thap:
+        return "tam_ban", cho
     if "429" in thap or "resource_exhausted" in thap or "quota" in thap:
         # "limit: 0" = gói này KHÔNG có suất nào cho model đó -> chờ vô ích
         if re.search(r"limit:\s*0\b", thap):
@@ -587,6 +589,17 @@ def goi_gemini_raw(
                     if tier == "paid":
                         _danh_dau_paid_het_credit(str(e)[:200])
                     break  # Sang key dự phòng ngay (nếu có), không thử lặp model cùng project
+
+                if loai == "tam_ban":
+                    if model is None:
+                        ke = _model_ke_tiep(vai_tro, da_thu, tier=tier)
+                        if ke:
+                            ten_model = ke
+                            continue
+                    if co_tier_tiep:
+                        break
+                    time.sleep(1.0)
+                    continue
 
                 if model is not None:        # người gọi ép cứng model -> không đổi
                     if co_tier_tiep and loai == "cho_quota":
