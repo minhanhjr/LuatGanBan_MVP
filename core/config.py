@@ -57,7 +57,7 @@ UU_TIEN_QUALITY = [          # đọc PDF pháp lý -> dùng model mạnh nhất
     "gemini-3.1-pro", "gemini-pro-latest", "gemini-2.5-pro",
     # Nếu Pro không gọi được (chưa bật thanh toán / hết hạn mức) -> tự tụt xuống Flash
     "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
-    "gemini-flash-latest", "gemini-2.5-flash",
+    "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash",
 ]
 UU_TIEN_FAST = [             # phân loại ý định, dịch -> nhanh, rẻ, hạn mức cao
     "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite",

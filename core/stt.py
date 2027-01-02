@@ -62,7 +62,7 @@ def stt_gemini(audio_bytes: bytes, *, ten_file: str = "rec.wav", tieng_mong: boo
     ngon_ngu = ngon_ngu or ("mong" if tieng_mong else "viet")
     part = types.Part.from_bytes(data=audio_bytes, mime_type=_mime(ten_file))
     noi_dung = [_PROMPT_THEO_TIENG.get(ngon_ngu, PROMPT_VI), part]
-    return goi_gemini_raw(noi_dung, vai_tro="stt", temperature=0.0, max_retry=6)
+    return goi_gemini_raw(noi_dung, vai_tro="stt", temperature=0.0, max_retry=8)
 
 
 def stt_du_phong(audio_file) -> str:

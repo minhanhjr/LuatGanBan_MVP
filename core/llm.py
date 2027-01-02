@@ -224,12 +224,12 @@ def trang_thai_llm() -> dict[str, Any]:
 
 
 def _tao_client(api_key: str) -> genai.Client:
-    """Tạo client với timeout 25s và attempts=1 để nhảy model/key tức thì, tránh SDK treo khi 503/429."""
+    """Tạo client với timeout 35s và attempts=1 để nhảy model/key tức thì, tránh SDK treo khi 503/429."""
     http_cls = getattr(types, "HttpOptions", None)
     retry_cls = getattr(types, "HttpRetryOptions", None)
     if http_cls is not None and retry_cls is not None:
         try:
-            opts = http_cls(timeout=25000, retry_options=retry_cls(attempts=1))
+            opts = http_cls(timeout=35000, retry_options=retry_cls(attempts=1))
             return genai.Client(api_key=api_key, http_options=opts)
         except Exception:
             pass
@@ -527,7 +527,9 @@ def _phan_tich_loi(e: Exception) -> tuple[str, float]:
     if "invalid_argument" in thap and ("schema" in thap or "response_mime" in thap
                                        or "json" in thap):
         return "model_hong", cho
-    if "503" in thap or "unavailable" in thap or "overloaded" in thap or "high demand" in thap:
+    if ("503" in thap or "504" in thap or "unavailable" in thap or "overloaded" in thap
+            or "high demand" in thap or "deadline_exceeded" in thap
+            or "deadline expired" in thap or "timed out" in thap):
         return "tam_ban", cho
     if "429" in thap or "resource_exhausted" in thap or "quota" in thap:
         # "limit: 0" = gói này KHÔNG có suất nào cho model đó -> chờ vô ích
@@ -554,7 +556,7 @@ def goi_gemini_raw(
     vai_tro: str = "fast",
     schema: dict | None = None,
     temperature: float = 0.2,
-    max_retry: int = 6,
+    max_retry: int = 8,
     max_output_tokens: int | None = None,
 ) -> str:
     """Gọi Gemini dùng chung cho cả text và STT đa phương thức, tự động chuyển Paid <-> Free."""
