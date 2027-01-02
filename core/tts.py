@@ -31,7 +31,7 @@ CAU_HINH_TTS_CHUNG: dict[str, dict[str, str | None]] = {
     "quang_dong": {"voice": "zh-HK-HiuMaanNeural", "rate": "-4%", "pitch": "+0Hz", "gtts": "yue"},
     "khmer": {"voice": "km-KH-SreymomNeural", "rate": "-5%", "pitch": "+0Hz", "gtts": "km"},
     "lao": {"voice": "lo-LA-KeomanyNeural", "rate": "-5%", "pitch": "+0Hz", "gtts": None},
-    "thai": {"voice": "th-TH-PremwadeeNeural", "rate": "-5%", "pitch": "+0Hz", "gtts": "th"},
+    "thai": {"voice": "th-TH-NiwatNeural", "rate": "-5%", "pitch": "+0Hz", "gtts": "th"},
 }
 
 

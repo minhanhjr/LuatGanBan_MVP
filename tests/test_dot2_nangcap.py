@@ -215,7 +215,8 @@ class TestDot2NangCap(unittest.TestCase):
         self.assertIn("dao", stt._PROMPT_THEO_TIENG)
         self.assertIn("khmer", stt._PROMPT_THEO_TIENG)
 
-        # Fallback TTS: edge -> gtts
+        # Fallback TTS: edge -> gtts & giọng Thái hoạt động (NiwatNeural)
+        self.assertEqual(tts.CAU_HINH_TTS_CHUNG["thai"]["voice"], "th-TH-NiwatNeural")
         with mock.patch.object(tts, "tts_audio_bank", return_value=None), \
              mock.patch.object(tts, "_tts_edge_neural", return_value=None), \
              mock.patch.object(tts, "_tts_gtts", return_value=Path("fake.mp3")):
